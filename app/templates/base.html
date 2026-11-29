@@ -48,7 +48,6 @@
 
 {% block scripts %}{% endblock %}
 
-{% if request.endpoint != 'mkv.mkvtoolnix_dashboard' %}
 <script>
 (function() {
   const badge = document.getElementById('mkv-nav-badge');
@@ -81,7 +80,6 @@
   setInterval(poll, 3000);
 })();
 </script>
-{% endif %}
 
 </body>
 </html>
