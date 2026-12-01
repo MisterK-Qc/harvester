@@ -764,6 +764,41 @@ def compare_show(remote, local, settings):
                 ftp_candidates.append(enriched_ep["ftp_item"])
             missing_episodes.append(enriched_ep)
 
+        # Lot de tous les épisodes manquants trouvés sur FTP (pas juste le premier) —
+        # permet au bouton "Télécharger FTP" de la série de tout mettre en file d'un coup,
+        # comme pour les séries entièrement absentes (voir dashboard.py).
+        from app.services.ftp_download_service import episode_already_downloaded
+        ftp_batch = []
+        ftp_downloaded_count = 0
+        for ep in missing_episodes:
+            ftp_ep = ep.get("ftp_item")
+            if not ftp_ep:
+                continue
+            ep_path = ftp_ep.get("path") or ftp_ep.get("remote_path") or ftp_ep.get("full_path")
+            if not ep_path:
+                continue
+            ep_filename = ftp_ep.get("name") or ep_path.rsplit("/", 1)[-1]
+            ep_ftp_id = ftp_ep.get("ftp_id", "")
+            ep_season = ep.get("season")
+            ep_episode = ep.get("episode")
+            already_downloaded = episode_already_downloaded(
+                ep_filename, ftp_id=ep_ftp_id,
+                season=ep_season, episode=ep_episode, series_title=show_title,
+            )
+            if already_downloaded:
+                ftp_downloaded_count += 1
+            ftp_batch.append({
+                "remote_path": ep_path,
+                "filename": ep_filename,
+                "media_type": "episode",
+                "ftp_id": ep_ftp_id,
+                "media_key": ep_path,
+                "season": ep_season,
+                "episode": ep_episode,
+                "series_title": show_title,
+                "already_downloaded": already_downloaded,
+            })
+
         # Si épisodes manquants, on affiche toujours.
         include_item = True if missing_episodes else quality["include_item"]
 
@@ -823,6 +858,8 @@ def compare_show(remote, local, settings):
             "ftp_item": best_ftp,
             "ftp_confidence": ftp_confidence,
             "ftp_variant_type": "episode_match" if ftp_available else None,
+            "ftp_batch": ftp_batch,
+            "ftp_downloaded_count": ftp_downloaded_count,
             "sources": sources,
         }
 
