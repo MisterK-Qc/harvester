@@ -775,8 +775,18 @@ async function ignoreItem(title, type, btn) {
                   {% set ftp_path = ftp_item.get('path') if ftp_item else None %}
                   {% if not ftp_path and ftp_item %}{% set ftp_path = ftp_item.get('remote_path') %}{% endif %}
                   {% if not ftp_path and ftp_item %}{% set ftp_path = ftp_item.get('full_path') %}{% endif %}
+                  {% set ftp_batch = item.get('ftp_batch') if item.type == 'show' else None %}
+                  {% set ftp_downloaded_count = item.get('ftp_downloaded_count', 0) %}
                   <td class="confidence-cell">
-                    {% if ftp_item and ftp_path %}
+                    {% if ftp_batch %}
+                      {% if confidence is not none %}
+                        <span class="confidence-badge {% if confidence >= 80 %}confidence-high{% elif confidence >= 60 %}confidence-medium{% else %}confidence-low{% endif %}"
+                              title="{{ ftp_batch|length }}/{{ item.missing_episodes|length }} épisode(s) manquant(s) trouvé(s) sur FTP">{{ confidence }}%</span>
+                      {% else %}<span class="ftp-badge">FTP</span>{% endif %}
+                      {% if ftp_downloaded_count > 0 %}
+                        <br><span class="muted" style="font-size:.75rem;">{{ ftp_downloaded_count }}/{{ ftp_batch|length }} déjà téléchargé(s)</span>
+                      {% endif %}
+                    {% elif ftp_item and ftp_path %}
                       {% if confidence is not none %}
                         <span class="confidence-badge {% if confidence >= 80 %}confidence-high{% elif confidence >= 60 %}confidence-medium{% else %}confidence-low{% endif %}"
                               title="{{ t('dashboard.confidence_title') }}">{{ confidence }}%</span>
@@ -786,7 +796,20 @@ async function ignoreItem(title, type, btn) {
                   <td class="action-cell">
                     <div class="action-cell-inner">
                       <div class="ftp-action-group">
-                        {% if ftp_item and ftp_path %}
+                        {% if ftp_batch %}
+                          {% set ftp_batch_pending = ftp_batch | rejectattr('already_downloaded') | list %}
+                          {% if ftp_batch_pending %}
+                            <button class="btn btn-sm btn-ftp-download"
+                              data-batch="1"
+                              data-episodes='{{ ftp_batch_pending | tojson }}'
+                              data-media-key="show:{{ item.title | e }}"
+                              data-job-ids="[]" data-status="idle"
+                              title="{{ ftp_batch_pending|length }} épisode(s) restant(s) à télécharger sur {{ ftp_batch|length }} trouvé(s)"
+                              onclick="handleFtpDownloadClick(this)">{{ t("dashboard.btn_ftp_download") }} ({{ ftp_batch_pending|length }})</button>
+                          {% else %}
+                            <span class="muted" style="font-size:.8rem;">Tout téléchargé ({{ ftp_batch|length }})</span>
+                          {% endif %}
+                        {% elif ftp_item and ftp_path %}
                           <button type="button" class="queue-move-btn" onclick="moveUp('{{ job_id }}')" title="Monter dans la file">▲</button>
                           <button class="btn btn-sm btn-ftp-download"
                             data-media-key="{{ item.media_key or ftp_path }}"
