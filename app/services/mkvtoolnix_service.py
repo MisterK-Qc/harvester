@@ -14,6 +14,16 @@ _lang_lock = _threading.Lock()
 _BASE_LANGUAGES = ["fr", "fr-CA", "en", "en-US", "es", "pt", "pt-BR", "de", "it", "ja", "ko", "zh", "und"]
 
 
+def _name_indicates_fr_ca(name_l: str) -> bool:
+    """Le nom de piste (en minuscules) indique-t-il du français canadien ?"""
+    return (
+        'vfq' in name_l or 'quebec' in name_l or 'québec' in name_l or
+        ' canada' in name_l or '(qc' in name_l or 'canadien' in name_l or
+        'french (canada)' in name_l or 'français (canada)' in name_l or
+        'fr-ca' in name_l or 'fr_ca' in name_l or 'fr ca' in name_l
+    )
+
+
 def load_mkv_languages() -> list:
     with _lang_lock:
         try:
@@ -355,12 +365,6 @@ def extract_languages(file_path: str, mkvmerge_path: str) -> List[Dict]:
     if not mkvmerge_path:
         return [{"track_index": 1, "lang_code": "erreur", "label": "Erreur: MKVToolNix introuvable"}]
 
-    def _is_fr_ca_name(name_l: str) -> bool:
-        return (
-            "vfq" in name_l or "quebec" in name_l or "québec" in name_l or
-            " canada" in name_l or "(qc" in name_l or "canadien" in name_l or
-            "french (canada)" in name_l or "français (canada)" in name_l
-        )
 
     iso639_2_to_1 = {
         "eng": "en",
@@ -404,7 +408,7 @@ def extract_languages(file_path: str, mkvmerge_path: str) -> List[Dict]:
             if len(base_l) == 3 and base_l in iso639_2_to_1:
                 base_l = iso639_2_to_1[base_l]
 
-            if _is_fr_ca_name(name_l) or base_l in ("fr-ca", "fr_ca"):
+            if _name_indicates_fr_ca(name_l) or base_l in ("fr-ca", "fr_ca"):
                 base_l = "fr-ca"
 
             if base_l.startswith("en"):
@@ -786,12 +790,6 @@ def probe_tracks(src_file: str, mkvmerge_path: str) -> Dict:
     return json.loads(result.stdout)
 
 def choose_audio_track(meta: Dict) -> Optional[Dict]:
-    def _name_indicates_fr_ca(name_l: str) -> bool:
-        return (
-            'vfq' in name_l or 'quebec' in name_l or 'québec' in name_l or
-            ' canada' in name_l or '(qc' in name_l or 'canadien' in name_l or
-            'french (canada)' in name_l or 'français (canada)' in name_l
-        )
 
     audio_tracks = [t for t in meta.get("tracks", []) if t.get("type") == "audio"]
 
@@ -903,13 +901,6 @@ def remux_file(
             return run_command_cancelable(cmd, job_id, active_processes, cancel_flags, progress_lock, progress_callback=cb)
         return subprocess.run(cmd, check=True, text=True, encoding="utf-8")
 
-    def _name_indicates_fr_ca(name_l: str) -> bool:
-        return (
-            'vfq' in name_l or 'quebec' in name_l or 'québec' in name_l or
-            ' canada' in name_l or '(qc' in name_l or 'canadien' in name_l or
-            'french (canada)' in name_l or 'français (canada)' in name_l or
-            'fr-ca' in name_l or 'fr ca' in name_l
-        )
 
     def _is_same_track(remuxed_track: Dict, original_track: Dict) -> bool:
         rp = remuxed_track.get("properties", {}) or {}
