@@ -186,11 +186,16 @@ def _resolve_series_folder_name(dst_dir: str, series_name: str, stem: str) -> st
     return series_name
 
 
-def _apply_scene_name(src_file: str, dst_file: str, team: str = "MKQC") -> str:
+def _apply_scene_name(src_file: str, dst_file: str, team: Optional[str] = None) -> str:
     """
     Rename dst_file using the scene naming convention from rename_scene_service.
     Uses MediaInfo on the remuxed output and service detection on the source path.
     Returns the final file path.
+
+    team : team par défaut à apposer quand le nom source n'en contient pas
+           (ex. "MKQC" pour nos propres rips). La team d'origine détectée dans
+           le nom source a toujours priorité — on ne s'attribue jamais le
+           release de quelqu'un d'autre. None = aucune team ajoutée.
     """
     try:
         from app.services import rename_scene_service as _rss
@@ -241,7 +246,7 @@ def _apply_scene_name(src_file: str, dst_file: str, team: str = "MKQC") -> str:
             video_codec=video_codec, audio_codec=audio_codec,
             audio_channels=audio_channels, hdr=hdr, team=None,
             lang_tag=lang_tag, edition=edition, subtitle=subtitle,
-            team_name=(team or team_name),
+            team_name=(team_name or team),
         )
         if len(new_stem) > 180:
             new_stem = new_stem[:180].rstrip()
@@ -705,10 +710,23 @@ def build_destination_path(
     dst_dir: str,
     is_series_category: bool,
     forced_series_name: str = "",
+    keep_original_name: bool = False,
 ) -> str:
+    """
+    keep_original_name : True pour les fichiers FTP (releases de tiers) — le nom
+    de fichier est conservé tel quel (seule l'extension devient .mkv et les
+    caractères interdits par le système de fichiers sont retirés). La structure
+    de dossiers Plex (série / Season NN) s'applique quand même.
+    """
     raw_filename = os.path.basename(src_file)
     stem, ext = os.path.splitext(raw_filename)
-    filename = normalize_service_tag(stem) + ext
+
+    if keep_original_name:
+        filename = stem + ".mkv"
+        if not is_series_category:
+            return os.path.join(dst_dir, to_safe_filename(filename))
+    else:
+        filename = normalize_service_tag(stem) + ext
 
     if not is_series_category:
         stem_clean, edition = _extract_edition(stem)
@@ -878,7 +896,14 @@ def remux_file(
     progress_lock=None,
     progress_callback=None,
     language_overrides: dict = None,
+    origin: str = "local",
 ) -> None:
+    """
+    origin : "ftp" pour un fichier téléchargé d'un FTP (release d'un tiers) —
+             aucun renommage scène, le nom d'origine est conservé. "local"
+             (défaut) = nos propres rips (StreamFab, etc.) → renommage scène,
+             team MKQC si le nom n'en a pas.
+    """
     parent_dir = os.path.dirname(dst_file)
     # Collect dirs that don't exist yet so we can fix permissions on each after makedirs
     _new_dirs: list[str] = []
@@ -1090,7 +1115,9 @@ def remux_file(
             fix_permissions(parent_dir)
 
         # Renommage scène + année dossier série
-        _apply_scene_name(src_file, dst_file)
+        # Fichiers FTP : nom 100 % original, pas de renommage scène.
+        if origin != "ftp":
+            _apply_scene_name(src_file, dst_file, team="MKQC")
 
     except MKVCancelledError:
         if os.path.exists(dst_file):

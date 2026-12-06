@@ -308,6 +308,32 @@ def _ensure_queue_worker_started(app):
     t.start()
 
 
+def _detect_origin(src_path: str) -> str:
+    """
+    "ftp" si src_path est sous un dossier de téléchargement FTP configuré
+    (couvre les remux manuels lancés depuis la page MKV sur un fichier FTP),
+    sinon "local".
+    """
+    ftp_dirs = set()
+    for srv in current_app.config.get("FTP_SERVERS") or []:
+        for key in ("download_dir_movies", "download_dir_shows"):
+            if srv.get(key):
+                ftp_dirs.add(srv[key])
+    for key in ("FTP_DOWNLOAD_DIR_MOVIES", "FTP_DOWNLOAD_DIR_SHOWS"):
+        if current_app.config.get(key):
+            ftp_dirs.add(current_app.config[key])
+
+    try:
+        src_norm = os.path.normcase(os.path.abspath(src_path))
+        for d in ftp_dirs:
+            d_norm = os.path.normcase(os.path.abspath(d))
+            if src_norm == d_norm or src_norm.startswith(d_norm.rstrip("\\/") + os.sep):
+                return "ftp"
+    except Exception:
+        pass
+    return "local"
+
+
 def setup_auto_mkv_hook(app):
     """
     Enregistre un hook post-téléchargement FTP qui enfile automatiquement
@@ -367,6 +393,7 @@ def setup_auto_mkv_hook(app):
                 "mkvpropedit_path": mkvpropedit_path,
                 "is_series_category": is_show,
                 "forced_series_name": "",
+                "origin": "ftp",
             })
 
             _ensure_queue_worker_started(app)
@@ -400,6 +427,7 @@ def _queue_worker_loop(app):
             is_series_category = job["is_series_category"]
 
             language_overrides = job.get("language_overrides") or {}
+            origin = job.get("origin") or _detect_origin(src_path)
             files_to_process = collect_video_files(src_path)
             total = len(files_to_process)
 
@@ -462,6 +490,7 @@ def _queue_worker_loop(app):
                             dst_dir=dst_dir,
                             is_series_category=is_series_category,
                             forced_series_name=forced_series_name,
+                            keep_original_name=(origin == "ftp"),
                         )
 
                         logger.info(f"[MKV] queue remux start | job={job_id} | src={src_file} | dst={dst_file}")
@@ -485,6 +514,7 @@ def _queue_worker_loop(app):
                             progress_lock=progress_lock,
                             progress_callback=_make_progress_cb(job_id, idx, total),
                             language_overrides=language_overrides,
+                            origin=origin,
                         )
 
                         percent = int((idx / max(total, 1)) * 100)
