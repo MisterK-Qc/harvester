@@ -670,6 +670,24 @@ def _extract_edition(stem: str) -> Tuple[str, str]:
     return stem, ""
 
 
+def edition_suffix_for_original(stem: str) -> str:
+    """
+    Pour un nom de fichier conservé tel quel (release FTP) : retourne la balise
+    Plex « {edition-…} » à AJOUTER en fin de nom si une édition est détectée,
+    sinon "". Rien n'est retiré du nom d'origine.
+
+    Contrairement à _extract_edition, on n'utilise que les mots-clés connus :
+    la règle « [texte entre crochets] » donnerait des faux positifs sur les
+    noms de release (ex. « [1080p] »).
+    """
+    if re.search(r"\{edition-[^}]+\}", stem, re.IGNORECASE):
+        return ""
+    for pattern, edition_name in _EDITION_PATTERNS:
+        if pattern.search(stem):
+            return f" {{edition-{edition_name}}}"
+    return ""
+
+
 def _clean_movie_stem_for_plex(stem: str) -> Tuple[str, Optional[int]]:
     """
     Convert a scene-release or already-clean stem to (clean_title, year).
@@ -733,7 +751,9 @@ def build_destination_path(
     if keep_original_name:
         filename = stem + ".mkv"
         if not is_series_category:
-            return os.path.join(dst_dir, to_safe_filename(filename))
+            # Nom intact ; on AJOUTE seulement la balise d'édition Plex si détectée
+            out_stem = stem + edition_suffix_for_original(stem)
+            return os.path.join(dst_dir, to_safe_filename(out_stem + ".mkv"))
     else:
         filename = normalize_service_tag(stem) + ext
 
