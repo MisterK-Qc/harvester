@@ -1,3 +1,4 @@
+from html import escape as _html_escape
 import base64
 import logging
 import os
@@ -191,7 +192,7 @@ def create_app():
             "divx": "divx",
         }
         class_suffix = mapping.get(lower, "unknown")
-        return f'<span class="badge codec badge-{class_suffix}">{str(codec).upper()}</span>'
+        return f'<span class="badge codec badge-{class_suffix}">{_html_escape(str(codec).upper())}</span>'
 
     def get_bitrate_badge(bitrate):
         if not bitrate or not isinstance(bitrate, (int, float)) or bitrate == 0:
@@ -208,6 +209,37 @@ def create_app():
     app.jinja_env.globals.update(getResolutionBadge=get_resolution_badge)
     app.jinja_env.globals.update(getCodecBadge=get_codec_badge)
     app.jinja_env.globals.update(getBitrateBadge=get_bitrate_badge)
+
+    # ------------------------------------------------------------------
+    # Authentification globale : toute route exige une session admin valide,
+    # sauf le login/logout et les fichiers statiques. Une session sans
+    # auth_admin_id (créée avant ce contrôle) ou d'un autre compte est purgée.
+    # ------------------------------------------------------------------
+    _PUBLIC_ENDPOINTS = {"auth.login", "auth.logout", "static"}
+
+    @app.before_request
+    def _require_admin_session():
+        from flask import jsonify, redirect, request, url_for
+
+        endpoint = request.endpoint
+        if endpoint is None or endpoint in _PUBLIC_ENDPOINTS:
+            return None  # 404 géré par l'errorhandler ; routes publiques
+
+        admin_id = str(app.config.get("PLEX_ADMIN_ACCOUNT_ID") or "")
+        if (
+            session.get("logged_in")
+            and admin_id
+            and session.get("auth_admin_id") == admin_id
+        ):
+            # Anciennes sessions : le token Plex ne doit plus voyager dans le cookie
+            session.pop("plex_token", None)
+            return None
+
+        session.clear()
+        wants_html = request.method == "GET" and "text/html" in (request.headers.get("Accept") or "")
+        if wants_html:
+            return redirect(url_for("auth.login"))
+        return jsonify({"ok": False, "success": False, "error": "non authentifié"}), 401
 
     # ------------------------------------------------------------------
     # Blueprints
