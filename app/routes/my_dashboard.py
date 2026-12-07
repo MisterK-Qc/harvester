@@ -6,6 +6,10 @@ from collections import Counter
 
 from ..services.plex_service import connect_to_server, get_video_bitrate
 from ..services.tmdb_service import find_streaming_offers_tmdb, normalize_service_name
+from ..services.plex_label_service import STREAMING_PROVIDERS_CA
+
+# Seuls ces labels comptent comme « services » dans les stats (exclut overlay, labels Kometa, etc.)
+_KNOWN_SERVICE_LABELS = {normalize_service_name(n) for n in STREAMING_PROVIDERS_CA.values()}
 from ..services.stats_service import normalize_genre, parse_resolution, build_empty_stats, build_stats_context
 from ..services.cache_service import load_cache, save_cache, is_cache_valid
 from ..services.plex_token_service import get_plex_token
@@ -246,7 +250,7 @@ def my_dashboard():
                             "tv" if section.type == "show" else "movie"
                         )
 
-                    for label in media_labels:
+                    for label in media_labels & _KNOWN_SERVICE_LABELS:
                         service_counter[label] += 1
 
                     plex_episode_count = None
