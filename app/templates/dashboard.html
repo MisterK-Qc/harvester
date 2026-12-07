@@ -125,6 +125,9 @@
 
       if (input) input.addEventListener("input", run);
       selects.forEach(s => s.addEventListener("change", run));
+
+      // Appliquer le filtre par défaut (config RESOLUTION_FILTER_MODE) dès le chargement
+      if (resModeSelect && resModeSelect.value !== 'none') run();
     });
 
     document.querySelectorAll('.sortable').forEach(header=>{
