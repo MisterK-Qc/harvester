@@ -21,7 +21,7 @@
   </a>
   <a href="{{ url_for('tools.tools_page') }}"
      class="main-nav-tab {% if ep in ('tools.tools_page', 'mkv.mkvtoolnix_dashboard', 'snapshot.snapshots_page', 'playlist.playlists_page') %}active{% endif %}">
-    Outils
+    {{ t("nav.tools") }}
   </a>
   <a href="{{ url_for('config.config_page') }}"
      class="main-nav-tab {% if ep == 'config.config_page' %}active{% endif %}">
@@ -32,7 +32,7 @@
     {{ t("nav.server") }}
   </a>
   <span class="main-nav-spacer"></span>
-  <span class="main-nav-build" title="branche {{ build_info.branch }} · commit {{ build_info.sha_short }} · {{ build_info.date }}">{{ build_info.label }}</span>
+  <span class="main-nav-build" title="{{ t('nav.build_title', branch=build_info.branch, sha=build_info.sha_short, date=build_info.date) }}">{{ build_info.label }}</span>
   <a href="{{ url_for('auth.logout') }}" class="main-nav-tab logout">{{ t("nav.logout") }}</a>
 </nav>
 

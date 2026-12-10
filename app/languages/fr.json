@@ -1,5 +1,5 @@
 {
-  "app.title": "PlexHarvester",
+  "app.title": "Harvester",
 
   "nav.comparison":  "📊 Comparaison",
   "nav.my_server":   "📺 Mon Serveur",
@@ -9,6 +9,9 @@
   "nav.config":      "⚙️ Config",
   "nav.server":      "🖥️ Serveur",
   "nav.logout":      "Déconnexion",
+  "nav.tools": "Outils",
+  "nav.library": "Bibliothèque",
+  "nav.build_title": "branche {branch} · commit {sha} · {date}",
 
   "login.page_title":   "Se connecter à Plex",
   "login.title":        "Connexion Plex",
@@ -164,6 +167,7 @@
   "loading.cancelling":   "Annulation...",
 
   "error.back": "← Retour",
+  "error.title": "Erreur {code}",
 
   "mkv.page_title":       "MKVToolNix • Piste FR/FR-CA par défaut",
   "mkv.config_required":  "⚠️ Configuration requise",
@@ -464,5 +468,12 @@
   "playlist.import_plex_btn":   "📥 Depuis Plex",
   "playlist.plex_pl_empty":     "Aucune playlist Plex trouvée.",
   "playlist.import_defaults_btn": "🌐 Playlists d'univers",
-  "playlist.defaults_empty":      "Aucune playlist d'univers disponible."
+  "playlist.defaults_empty":      "Aucune playlist d'univers disponible.",
+
+  "tools.nav_streaming": "🏷️ Étiquettes streaming",
+  "tools.nav_rename": "✏️ Rename Scene",
+  "tools.nav_multi_audio": "🎵 Multi Audio Merger",
+  "tools.nav_spotify": "🎧 Téléchargement Spotify",
+  "tools.nav_music_codec": "💿 Codec Musique",
+  "tools.nav_language_fix": "🌐 Correction langue"
 }

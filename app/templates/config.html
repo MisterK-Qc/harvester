@@ -582,13 +582,13 @@
         </div>
         <div>
           <label>{{ t("config.mkv_destination_header") }}</label>
-          <p class="muted" style="font-size:.82rem; margin:.2rem 0 .4rem;">{{ t("config.mkv_destination_library") }}</p>
+          <p class="muted" style="font-size:.82rem; margin:.2rem 0 .4rem;">{{ t("config.mkv_destination_hint") }}</p>
           <div id="dest-list" class="stack">
             {% set libs = plex_libraries or [] %}
             {% for k,v in config.get('DESTINATIONS_MKV', {}).items() %}
               <div class="row-inline">
                 <select name="dest_keys_select[]">
-                  <option value="">{{ t("config.mkv_destination_add") }}</option>
+                  <option value="">{{ t("config.mkv_destination_library") }}</option>
                   {% for lib in libs %}
                     <option value="{{ lib.title }}" {% if lib.title == k %}selected{% endif %}>{{ lib.title }} ({{ lib.type }})</option>
                   {% endfor %}
@@ -1269,7 +1269,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
 
   document.getElementById('add-dest').addEventListener('click', ()=>{
     dests.insertAdjacentHTML('beforeend', `<div class="row-inline">
-      <select name="dest_keys_select[]"><option value="">{{ t("config.mkv_destination_add") }}</option>
+      <select name="dest_keys_select[]"><option value="">{{ t("config.mkv_destination_library") }}</option>
       {% for lib in plex_libraries or [] %}<option value="{{ lib.title }}">{{ lib.title }} ({{ lib.type }})</option>{% endfor %}
       </select>
       <input type="hidden" name="dest_keys[]" value="">
