@@ -38,6 +38,7 @@ from ..services.plex_service import connect_to_server
 import re
 from typing import Optional, Tuple
 from ..services.plex_token_service import get_plex_token
+from ..i18n import tr
 
 
 def _normalize_match_title(title: str) -> str:
@@ -441,7 +442,7 @@ def _queue_worker_loop(app):
                     percent=0,
                     done=True,
                     cancelled=False,
-                    error="Aucun fichier vidéo trouvé",
+                    error=tr("msg.no_video_found"),
                     finished_at=time.time(),
                 )
                 cancel_flags.pop(job_id, None)
@@ -608,7 +609,7 @@ def _queue_worker_loop(app):
                         "percent": 0,
                         "done": True,
                         "cancelled": False,
-                        "error": "Erreur worker",
+                        "error": tr("msg.worker_error"),
                         "finished_at": time.time(),
                     }
                     cancel_flags.pop(job_id, None)
@@ -820,7 +821,7 @@ def mkv_languages_add():
     data = request.get_json(silent=True) or {}
     code = (data.get("code") or "").strip()
     if not code:
-        return jsonify({"ok": False, "message": "Code vide"}), 400
+        return jsonify({"ok": False, "message": tr("msg.code_empty")}), 400
     from ..services.mkvtoolnix_service import register_mkv_languages
     register_mkv_languages([code])
     return jsonify({"ok": True, "languages": load_mkv_languages()})
@@ -830,7 +831,7 @@ def mkv_languages_add():
 def process_mkv():
     try:
         if not session.get("logged_in"):
-            return jsonify({"status": "error", "message": "Non connecté"}), 401
+            return jsonify({"status": "error", "message": tr("msg.not_logged_in")}), 401
 
         data = request.get_json(silent=True) or {}
         relative_path = data.get("filename", "")
@@ -845,12 +846,12 @@ def process_mkv():
         )
 
         if not relative_path or not category or not job_id:
-            return jsonify({"status": "error", "message": "Paramètres manquants"}), 400
+            return jsonify({"status": "error", "message": tr("msg.missing_params")}), 400
 
         destinations = current_app.config.get("DESTINATIONS_MKV", {}) or {}
         dst_dir = destinations.get(category)
         if not dst_dir:
-            return jsonify({"status": "error", "message": "Destination invalide"}), 400
+            return jsonify({"status": "error", "message": tr("msg.invalid_destination")}), 400
 
         source_dirs = current_app.config.get("MKV_SOURCE_DIRS", []) or []
         src_path, source_base_dir = find_source_path(relative_path, source_dirs)
@@ -860,7 +861,7 @@ def process_mkv():
         )
 
         if not src_path:
-            return jsonify({"status": "error", "message": f"Source introuvable : {relative_path}"}), 404
+            return jsonify({"status": "error", "message": tr("msg.source_not_found", path=relative_path)}), 404
 
         mkvmerge_path, mkvpropedit_path = get_mkvtoolnix_binaries(current_app.config)
         current_app.logger.info(
@@ -868,13 +869,13 @@ def process_mkv():
         )
 
         if not (mkvmerge_path and mkvpropedit_path):
-            return jsonify({"status": "error", "message": "MKVToolNix introuvable"}), 500
+            return jsonify({"status": "error", "message": tr("msg.mkvtoolnix_missing")}), 500
 
         files_to_process = collect_video_files(src_path)
         current_app.logger.info(f"[MKV] files_to_process={len(files_to_process)}")
 
         if not files_to_process:
-            return jsonify({"status": "error", "message": "Aucun fichier vidéo trouvé"}), 400
+            return jsonify({"status": "error", "message": tr("msg.no_video_found")}), 400
 
         plex_token = get_plex_token()
         is_series_category = resolve_category_is_series(plex_token, category)
@@ -919,18 +920,18 @@ def process_mkv():
 
         return jsonify({
             "status": "queued",
-            "message": "Job ajouté à la file",
+            "message": tr("msg.job_queued"),
             "job_id": job_id,
         })
     
     except Exception as e:
         current_app.logger.exception("[MKV] process_mkv crashed before queue")
-        return jsonify({"status": "error", "message": f"Erreur process_mkv: {e}"}), 500
+        return jsonify({"status": "error", "message": tr("msg.mkv_process_error", error=e)}), 500
         
 @mkv_bp.route("/cancel_mkv", methods=["POST"])
 def cancel_mkv():
     if not session.get("logged_in"):
-        return jsonify({"status": "error", "message": "Non connecté"}), 401
+        return jsonify({"status": "error", "message": tr("msg.not_logged_in")}), 401
 
     data = request.get_json(silent=True) or {}
     job_id = data.get("job_id", "")
@@ -960,7 +961,7 @@ def cancel_mkv():
         except Exception:
             pass
 
-    return jsonify({"status": "ok", "message": "Annulation demandée", "job_id": job_id})
+    return jsonify({"status": "ok", "message": tr("msg.cancel_requested"), "job_id": job_id})
 
 @mkv_bp.route("/mkv_status")
 def mkv_status():
@@ -987,26 +988,26 @@ def mkv_status():
 @mkv_bp.route("/delete_mkv", methods=["POST"])
 def delete_mkv():
     if not session.get("logged_in"):
-        return jsonify({"status": "error", "message": "Non connecté"}), 401
+        return jsonify({"status": "error", "message": tr("msg.not_logged_in")}), 401
 
     data = request.get_json(silent=True) or {}
     relative_path = data.get("filename", "")
 
     if not relative_path:
-        return jsonify({"status": "error", "message": "Paramètre manquant"}), 400
+        return jsonify({"status": "error", "message": tr("msg.missing_param")}), 400
 
     source_dirs = current_app.config.get("MKV_SOURCE_DIRS", []) or []
     src_path, _ = find_source_path(relative_path, source_dirs)
 
     if not src_path:
-        return jsonify({"status": "error", "message": "Chemin introuvable"}), 404
+        return jsonify({"status": "error", "message": tr("msg.path_not_found")}), 404
 
     # Sécurité : vérifier que le chemin résolu est bien sous un répertoire source
     real_path = os.path.realpath(src_path)
     if not any(real_path.startswith(os.path.realpath(d) + os.sep) or real_path == os.path.realpath(d)
                for d in source_dirs):
         current_app.logger.warning(f"[MKV] delete refusé (hors source) : {real_path}")
-        return jsonify({"status": "error", "message": "Chemin non autorisé"}), 403
+        return jsonify({"status": "error", "message": tr("msg.path_forbidden")}), 403
 
     try:
         if os.path.isdir(src_path):
@@ -1016,7 +1017,7 @@ def delete_mkv():
             os.remove(src_path)
             current_app.logger.info(f"[MKV] fichier supprimé : {src_path}")
         else:
-            return jsonify({"status": "error", "message": "Introuvable"}), 404
+            return jsonify({"status": "error", "message": tr("msg.not_found")}), 404
 
         return jsonify({"status": "ok"})
 

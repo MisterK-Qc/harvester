@@ -22,6 +22,7 @@ from ..services.ftp_index_service import (
 )
 from ..services.ftp_download_service import episode_already_downloaded
 from ..services.plex_token_service import get_plex_token
+from ..i18n import tr
 
 dashboard_bp = Blueprint("dashboard", __name__)
 
@@ -58,7 +59,7 @@ def _get_bg_status(cache_key):
                 try:
                     os.kill(pid, 0)  # signal 0 = vérification existence seulement
                 except (ProcessLookupError, PermissionError):
-                    return {"status": "dead", "percent": 0, "message": "Computation interrompue"}
+                    return {"status": "dead", "percent": 0, "message": tr("msg.calc_interrupted")}
         return data
     except FileNotFoundError:
         return {}
@@ -105,7 +106,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
     """Runs the full Plex comparison in a background thread and saves to cache."""
     with app_obj.app_context():
         try:
-            _set_bg_status(cache_key, "running", 0, "Connexion à Plex...")
+            _set_bg_status(cache_key, "running", 0, tr("msg.connecting_plex"))
 
             account = MyPlexAccount(token=plex_token)
             resources = account.resources()
@@ -120,7 +121,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
             )
 
             if not my_server_res or not target_server_res:
-                _set_bg_status(cache_key, "error", 0, "Serveur introuvable.")
+                _set_bg_status(cache_key, "error", 0, tr("msg.server_not_found"))
                 return
 
             my_server = connect_to_server(my_server_res, plex_token, prefer_local=True)
@@ -131,7 +132,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
             )
 
             if not my_server or not target_server:
-                _set_bg_status(cache_key, "error", 0, "Connexion impossible.")
+                _set_bg_status(cache_key, "error", 0, tr("msg.connection_failed"))
                 return
 
             # ── B1 : Sérialisation des sections des deux serveurs en parallèle ──
@@ -154,7 +155,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
                     "phase": "loading_sections",
                     "running": True,
                     "finished": False,
-                    "message": "Chargement des bibliothèques Plex...",
+                    "message": tr("msg.loading_plex_libraries"),
                     "comparison_done": 0,
                     "comparison_total": _b1_total,
                     "comparison_percent": 0,
@@ -177,11 +178,11 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
                         _b1_done[0] += 1
                         pct_load = int(_b1_done[0] / _b1_total * 100) if _b1_total else 100
                         with ftp_index_lock:
-                            ftp_index_status["message"] = f"Bibliothèque chargée : {title}"
+                            ftp_index_status["message"] = tr("msg.library_loaded", title=title)
                             ftp_index_status["comparison_done"] = _b1_done[0]
                             ftp_index_status["comparison_percent"] = pct_load
                         _set_bg_status(cache_key, "running", pct_load // 3,
-                                       f"Chargement bibliothèques : {_b1_done[0]}/{_b1_total}")
+                                       tr("msg.loading_libraries_progress", done=_b1_done[0], total=_b1_total))
                         if origin == "my":
                             my_sections[title] = data
                         else:
@@ -190,7 +191,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
             app_obj.logger.info("[B1] %s sections chargées", _b1_total)
 
             # ── FTP index ──────────────────────────────────────────────────────
-            _set_bg_status(cache_key, "running", 35, "Index FTP...")
+            _set_bg_status(cache_key, "running", 35, tr("msg.ftp_index"))
             ftp_state = "force_refresh"
             if force_refresh:
                 app_obj.logger.info("[DASHBOARD] force_refresh — rebuild FTP")
@@ -202,7 +203,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
                             "files_found": 0, "estimated_total_files": None,
                             "estimated_percent": 0, "comparison_done": 0,
                             "comparison_total": 0, "comparison_percent": 0,
-                            "message": "Démarrage du scan FTP (force_refresh)...",
+                            "message": tr("msg.ftp_scan_start_forced"),
                             "cancel_requested": False,
                         })
                 ftp_data = build_ftp_index()
@@ -263,7 +264,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
                 ftp_index_status["comparison_total"] = _dashboard_total
                 ftp_index_status["comparison_percent"] = 0
                 ftp_index_status["current_root"] = None
-                ftp_index_status["message"] = "Comparaison Plex..."
+                ftp_index_status["message"] = tr("msg.comparing_plex")
                 ftp_index_status["started_at"] = _compare_start
 
             def bump(item):
@@ -276,7 +277,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
                     ftp_index_status["comparison_percent"] = pct
                 # 33% → 100% range for the loading bar
                 _set_bg_status(cache_key, "running", 33 + pct * 67 // 100,
-                               f"Comparaison : {pct}%")
+                               tr("msg.comparing_pct", percent=pct))
 
             _cancelled = False
 
@@ -288,7 +289,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
                     with ftp_index_lock:
                         ftp_index_status.update({
                             "phase": "cancelled", "running": False, "finished": False,
-                            "cancel_requested": False, "message": "Comparaison annulée.",
+                            "cancel_requested": False, "message": tr("msg.comparison_cancelled"),
                         })
                     break
 
@@ -302,7 +303,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
                         with ftp_index_lock:
                             ftp_index_status.update({
                                 "phase": "cancelled", "running": False, "finished": False,
-                                "cancel_requested": False, "message": "Comparaison annulée.",
+                                "cancel_requested": False, "message": tr("msg.comparison_cancelled"),
                             })
                         break
 
@@ -455,13 +456,13 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
                 ftp_index_status["comparison_percent"] = 100
                 ftp_index_status["running"] = False
                 ftp_index_status["finished"] = True
-                ftp_index_status["message"] = "FTP prêt"
+                ftp_index_status["message"] = tr("msg.ftp_ready")
                 ftp_index_status["last_scan_duration_s"] = _compare_duration
                 ftp_index_status["last_scan_finished_at"] = __import__("datetime").datetime.now().isoformat(timespec="seconds")
                 ftp_index_status["started_at"] = None
 
             save_cache(cache_key, {"libraries": libraries_data})
-            _set_bg_status(cache_key, "done", 100, "Terminé")
+            _set_bg_status(cache_key, "done", 100, tr("common.done"))
 
         except Exception as e:
             app_obj.logger.exception("Erreur dashboard background")
@@ -475,7 +476,7 @@ def _compute_dashboard_bg(app_obj, cache_key, plex_token, selected_server_name,
 @dashboard_bp.route("/dashboard/status")
 def dashboard_status():
     if not session.get("logged_in"):
-        return jsonify({"status": "error", "message": "Non connecté"}), 401
+        return jsonify({"status": "error", "message": tr("msg.not_logged_in")}), 401
     cache_key = request.args.get("key", "")
     state = _get_bg_status(cache_key)
     return jsonify(state if state else {"status": "unknown"})
@@ -563,11 +564,11 @@ def dashboard():
         _clear_bg_status(cache_key)
         return render_template("error.html",
             code=500, icon="💥",
-            message="Erreur lors de la comparaison.",
+            message=tr("msg.comparison_error"),
             detail=err_msg), 500
 
     # ── Lancer le calcul en background ──────────────────────────────────────
-    _set_bg_status(cache_key, "running", 0, "Démarrage...")
+    _set_bg_status(cache_key, "running", 0, tr("dashboard.loading_start"))
     app_obj = current_app._get_current_object()
     t = threading.Thread(
         target=_compute_dashboard_bg,
@@ -580,5 +581,5 @@ def dashboard():
     return render_template("dashboard.html",
                            loading=True,
                            cache_key=cache_key,
-                           loading_message="Démarrage de la comparaison...",
+                           loading_message=tr("msg.comparison_starting"),
                            loading_percent=0)

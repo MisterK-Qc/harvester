@@ -7,6 +7,7 @@ from ..services.config_service import load_config, update_config_key
 import logging
 import time
 from ..services.plex_token_service import get_plex_token
+from ..i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -20,15 +21,12 @@ def _extract_error_message(exc):
     msg = str(exc)
 
     if "429" in msg or "too_many_requests" in msg or "rate limit exceeded" in msg.lower():
-        return (
-            "Connexion Plex temporairement bloquée : trop de requêtes ont été envoyées à Plex. "
-            "Attends un moment avant de réessayer."
-        )
+        return tr("msg.plex_rate_limited")
 
     if "401" in msg or "unauthorized" in msg.lower():
-        return "Nom d’utilisateur ou mot de passe Plex invalide."
+        return tr("msg.plex_bad_credentials")
 
-    return f"Connexion Plex impossible : {msg}"
+    return tr("msg.plex_connect_failed", error=msg)
 
 
 def _serialize_servers(resources):
@@ -99,7 +97,7 @@ def _resolve_admin_account_id(account, resources):
             for r in resources
         )
         if not owns_server:
-            raise NotAdminError("Ce compte Plex ne possède aucun serveur Plex.")
+            raise NotAdminError(tr("msg.no_plex_server_on_account"))
         admin_id = str(account.id)
         logger.warning("[AUTH] Admin initialisé au premier login (id=%s)", admin_id)
 
@@ -128,7 +126,7 @@ def login():
         password = request.form.get("password", "").strip()
 
         if not username or not password:
-            error = "Nom d’utilisateur ou mot de passe invalide."
+            error = tr("msg.login_invalid")
             return render_template("login.html", error=error)
 
         try:
@@ -141,7 +139,7 @@ def login():
             admin_id = _resolve_admin_account_id(account, resources)
             if str(account.id) != admin_id:
                 logger.warning("[AUTH] Login refusé pour un compte non-admin : %s", username)
-                raise NotAdminError("Ce compte Plex n'est pas autorisé sur cette instance.")
+                raise NotAdminError(tr("msg.account_not_allowed"))
 
             # Nom affiché sur la page Config — rafraîchi à chaque login (le nom Plex peut changer)
             admin_name = str(getattr(account, "username", "") or username).strip()
@@ -200,7 +198,7 @@ def select_server():
             servers=[],
             selected_server="",
             selected_libraries=[],
-            error=f"Impossible de charger les serveurs Plex : {_extract_error_message(e)}"
+            error=tr("msg.load_servers_failed", error=_extract_error_message(e))
         )
 
     selected_server = session.get("selected_server", "")
@@ -216,7 +214,7 @@ def select_server():
                 servers=servers,
                 selected_server=selected_server,
                 selected_libraries=selected_libraries,
-                error="Vous devez choisir un serveur et au moins une bibliothèque."
+                error=tr("msg.choose_server_library")
             )
 
         selected_res = next((s for s in servers if s["name"] == selected_server), None)

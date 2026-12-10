@@ -8,6 +8,7 @@ from ..services.plex_snapshot_service import (
     diff_snapshots,
 )
 from ..services.plex_token_service import get_plex_token
+from ..i18n import tr
 
 snapshot_bp = Blueprint("snapshot", __name__, url_prefix="/snapshots")
 
@@ -23,11 +24,11 @@ def snapshots_page():
 @snapshot_bp.route("/create", methods=["POST"])
 def create():
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
     plex_token = get_plex_token()
     if not plex_token:
-        return jsonify({"ok": False, "error": "Token Plex manquant"}), 401
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
 
     label = (request.get_json(silent=True) or {}).get("label", "")
 
@@ -44,7 +45,7 @@ def create():
 @snapshot_bp.route("/delete", methods=["POST"])
 def delete():
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
     filename = (request.get_json(silent=True) or {}).get("filename", "")
     try:
@@ -57,13 +58,13 @@ def delete():
 @snapshot_bp.route("/diff")
 def diff():
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
     ref_file = request.args.get("ref", "")
     cur_file = request.args.get("current", "")
 
     if not ref_file or not cur_file:
-        return jsonify({"ok": False, "error": "Paramètres ref et current requis"}), 400
+        return jsonify({"ok": False, "error": tr("msg.snapshot_params_required")}), 400
 
     try:
         snap_ref = load_snapshot(ref_file)
@@ -72,9 +73,9 @@ def diff():
         return jsonify({"ok": False, "error": str(e)}), 400
 
     if not snap_ref:
-        return jsonify({"ok": False, "error": f"Snapshot introuvable : {ref_file}"}), 404
+        return jsonify({"ok": False, "error": tr("msg.snapshot_not_found", file=ref_file)}), 404
     if not snap_cur:
-        return jsonify({"ok": False, "error": f"Snapshot introuvable : {cur_file}"}), 404
+        return jsonify({"ok": False, "error": tr("msg.snapshot_not_found", file=cur_file)}), 404
 
     result = diff_snapshots(snap_ref, snap_cur)
     return jsonify({"ok": True, **result})

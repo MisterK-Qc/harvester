@@ -19,6 +19,7 @@ from ..services.ftp_alias_service import (
     promote_alias, delete_alias
 )
 from ..services.plex_token_service import get_plex_token
+from ..i18n import tr
 
 config_bp = Blueprint("config", __name__)
 
@@ -52,7 +53,7 @@ def _stored_ftp_password(ftp_id):
 def config_page():
     if not session.get("logged_in"):
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-            return jsonify({"ok": False, "message": "Non connecté"}), 401
+            return jsonify({"ok": False, "message": tr("msg.not_logged_in")}), 401
         return redirect(url_for("auth.login"))
 
     success_message = None
@@ -98,6 +99,7 @@ def config_page():
             cfg = save_config(cfg)
             current_app.config.update(cfg)
             _i18n_module._cache.clear()
+            _i18n_module.set_language(cfg.get("LANGUAGE", "fr"))
 
             keys = request.form.getlist("alias_keys[]")
             values = request.form.getlist("alias_values[]")
@@ -150,7 +152,7 @@ def config_page():
             if request.headers.get("X-Requested-With") == "XMLHttpRequest":
                 return jsonify({
                     "ok": False,
-                    "message": f"Erreur de sauvegarde: {e}"
+                    "message": tr("msg.save_error", error=e)
                 }), 500
             raise
 
@@ -169,7 +171,7 @@ def config_page():
 @config_bp.route("/config/test_ftp", methods=["POST"])
 def test_ftp():
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "message": "Non connecté"}), 401
+        return jsonify({"ok": False, "message": tr("msg.not_logged_in")}), 401
 
     try:
         form = request.form
@@ -185,18 +187,18 @@ def test_ftp():
         passive = "ftp_passive" in form
 
         if not host:
-            return jsonify({"ok": False, "message": "Hôte FTP vide."}), 400
+            return jsonify({"ok": False, "message": tr("msg.ftp_host_empty")}), 400
 
         if host.startswith("ftp://") or host.startswith("ftps://"):
             return jsonify({
                 "ok": False,
-                "message": "Entre seulement le nom d’hôte, sans ftp:// ou ftps://"
+                "message": tr("msg.ftp_host_no_scheme")
             }), 400
 
         try:
             port = int(port_raw)
         except ValueError:
-            return jsonify({"ok": False, "message": "Port FTP invalide."}), 400
+            return jsonify({"ok": False, "message": tr("msg.ftp_port_invalid")}), 400
 
         ftp = get_ftp_client(
             host=host,
@@ -214,33 +216,33 @@ def test_ftp():
 
         return jsonify({
             "ok": True,
-            "message": f"Connexion FTP réussie vers {host}:{port}."
+            "message": tr("msg.ftp_test_ok", host=host, port=port)
         })
 
     except Exception as e:
         current_app.logger.exception("Échec test FTP")
         return jsonify({
             "ok": False,
-            "message": f"Erreur FTP: {e}"
+            "message": tr("msg.ftp_error", error=e)
         }), 500
 
 @config_bp.route("/config/reindex_ftp", methods=["POST"])
 def reindex_ftp():
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "message": "Non connecté"}), 401
+        return jsonify({"ok": False, "message": tr("msg.not_logged_in")}), 401
 
     try:
         data = build_ftp_index()
         return jsonify({
             "ok": True,
-            "message": f"Index FTP reconstruit ({len(data.get('items', []))} fichiers).",
+            "message": tr("msg.ftp_index_rebuilt", count=len(data.get('items', []))),
             "count": len(data.get("items", [])),
             "generated_at": data.get("generated_at")
         })
     except Exception as e:
         return jsonify({
             "ok": False,
-            "message": f"Erreur d’indexation FTP: {e}"
+            "message": tr("msg.ftp_index_error", error=e)
         }), 500
 
 @config_bp.route("/config/alias/promote", methods=["POST"])

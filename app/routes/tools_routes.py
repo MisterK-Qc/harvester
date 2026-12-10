@@ -46,6 +46,7 @@ from ..services.music_codec_label_service import (
 from ..services.mkvtoolnix_service import get_mkvtoolnix_binaries, load_mkv_languages
 from ..services import language_fix_service
 from ..services.plex_token_service import get_plex_token
+from ..i18n import tr
 
 logger = logging.getLogger(__name__)
 tools_bp = Blueprint("tools", __name__)
@@ -139,11 +140,11 @@ def tools_page():
 @tools_bp.route("/tools/label/run", methods=["POST"])
 def label_run():
     if not session.get("logged_in"):
-        return jsonify({"error": "non authentifié"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
 
     status = get_job_status()
     if status["running"]:
-        return jsonify({"error": "job déjà en cours"}), 409
+        return jsonify({"error": tr("msg.job_running")}), 409
 
     data = request.get_json(force=True)
     library_names = data.get("libraries", [])
@@ -151,7 +152,7 @@ def label_run():
     selected_ids = [int(p) for p in data.get("providers", list(STREAMING_PROVIDERS_CA.keys()))]
 
     if not library_names:
-        return jsonify({"error": "aucune bibliothèque sélectionnée"}), 400
+        return jsonify({"error": tr("msg.no_library_selected")}), 400
 
     providers = {pid: name for pid, name in STREAMING_PROVIDERS_CA.items()
                  if pid in selected_ids}
@@ -175,7 +176,7 @@ def label_run():
 @tools_bp.route("/tools/label/status")
 def label_status():
     if not session.get("logged_in"):
-        return jsonify({"error": "non authentifié"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
     return jsonify(get_job_status())
 
 
@@ -214,16 +215,16 @@ def label_stream():
 @tools_bp.route("/tools/music_codec/run", methods=["POST"])
 def music_codec_run():
     if not session.get("logged_in"):
-        return jsonify({"error": "non authentifié"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
 
     status = get_music_codec_status()
     if status["running"]:
-        return jsonify({"error": "job déjà en cours"}), 409
+        return jsonify({"error": tr("msg.job_running")}), 409
 
     data = request.get_json(force=True)
     library_name = data.get("library")
     if not library_name:
-        return jsonify({"error": "aucune bibliothèque sélectionnée"}), 400
+        return jsonify({"error": tr("msg.no_library_selected")}), 400
 
     start_music_codec_job(get_plex_token(), library_name)
     return jsonify({"ok": True})
@@ -232,7 +233,7 @@ def music_codec_run():
 @tools_bp.route("/tools/music_codec/status")
 def music_codec_status():
     if not session.get("logged_in"):
-        return jsonify({"error": "non authentifié"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
     return jsonify(get_music_codec_status())
 
 
@@ -299,28 +300,28 @@ def _is_valid_spotdl_url(value):
 @tools_bp.route("/tools/spotify/run", methods=["POST"])
 def spotify_run():
     if not session.get("logged_in"):
-        return jsonify({"error": "non authentifié"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
 
     status = get_spotify_job_status()
     if status["running"]:
-        return jsonify({"error": "job déjà en cours"}), 409
+        return jsonify({"error": tr("msg.job_running")}), 409
 
     if not check_spotdl_available():
-        return jsonify({"error": "'spotdl' introuvable — rebuild l'image Docker."}), 400
+        return jsonify({"error": tr("msg.spotdl_missing")}), 400
 
     cfg = current_app.config
     output_dir = cfg.get("SPOTIFY_OUTPUT_DIR", "")
     if not output_dir:
-        return jsonify({"error": "dossier de destination non configuré (page Config > Téléchargement Spotify)"}), 400
+        return jsonify({"error": tr("msg.spotify_output_missing")}), 400
 
     data = request.get_json(silent=True) or {}
 
     urls = [str(u).strip() for u in (data.get("urls") or []) if str(u).strip()]
     if not urls:
-        return jsonify({"error": "aucun lien Spotify fourni"}), 400
+        return jsonify({"error": tr("msg.spotify_no_link")}), 400
     invalid = [u for u in urls if not _is_valid_spotdl_url(u)]
     if invalid:
-        return jsonify({"error": f"lien refusé (Spotify ou YouTube seulement) : {invalid[0][:200]}"}), 400
+        return jsonify({"error": tr("msg.spotify_link_refused", link=invalid[0][:200])}), 400
 
     playlists = [
         {"url": u, "name": f"Lien {i + 1}", "format": "", "bitrate": ""}
@@ -341,14 +342,14 @@ def spotify_run():
         user_auth=cfg.get("SPOTIFY_USER_AUTH", False),
     )
     if not started:
-        return jsonify({"error": "job déjà en cours"}), 409
+        return jsonify({"error": tr("msg.job_running")}), 409
     return jsonify({"ok": True})
 
 
 @tools_bp.route("/tools/spotify/status")
 def spotify_status():
     if not session.get("logged_in"):
-        return jsonify({"error": "non authentifié"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
     return jsonify(get_spotify_job_status())
 
 
@@ -387,16 +388,16 @@ def spotify_stream():
 @tools_bp.route("/tools/rename/run", methods=["POST"])
 def rename_run():
     if not session.get("logged_in"):
-        return jsonify({"error": "non authentifié"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
 
     status = get_rename_job_status()
     if status["running"]:
-        return jsonify({"error": "job déjà en cours"}), 409
+        return jsonify({"error": tr("msg.job_running")}), 409
 
     data = request.get_json(force=True)
     path = (data.get("path") or "").strip()
     if not path:
-        return jsonify({"error": "chemin manquant"}), 400
+        return jsonify({"error": tr("msg.path_missing")}), 400
 
     api_key = current_app.config.get("TMDB_API_KEY", "")
 
@@ -427,7 +428,7 @@ def rename_run():
 @tools_bp.route("/tools/rename/status")
 def rename_status():
     if not session.get("logged_in"):
-        return jsonify({"error": "non authentifié"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
     return jsonify(get_rename_job_status())
 
 
@@ -466,11 +467,11 @@ def rename_stream():
 @tools_bp.route("/tools/multi-audio/run", methods=["POST"])
 def multi_audio_run():
     if not session.get("logged_in"):
-        return jsonify({"error": "non authentifié"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
 
     status = get_multi_audio_status()
     if status["running"]:
-        return jsonify({"error": "job déjà en cours"}), 409
+        return jsonify({"error": tr("msg.job_running")}), 409
 
     data = request.get_json(force=True)
     mode = data.get("mode", "auto")
@@ -479,11 +480,11 @@ def multi_audio_run():
         file_ref = (data.get("file_ref") or "").strip()
         file_sec = (data.get("file_sec") or "").strip()
         if not file_ref or not file_sec:
-            return jsonify({"error": "les deux chemins de fichiers sont requis"}), 400
+            return jsonify({"error": tr("msg.two_paths_required")}), 400
     else:
         directory = (data.get("directory") or "").strip()
         if not directory:
-            return jsonify({"error": "chemin du dossier manquant"}), 400
+            return jsonify({"error": tr("msg.folder_path_missing")}), 400
         file_ref = file_sec = ""
 
     # Optional segmented-correction params (manual mode only)
@@ -530,7 +531,7 @@ def multi_audio_run():
 @tools_bp.route("/tools/multi-audio/status")
 def multi_audio_status_route():
     if not session.get("logged_in"):
-        return jsonify({"error": "non authentifié"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
     return jsonify(get_multi_audio_status())
 
 
@@ -569,7 +570,7 @@ def multi_audio_stream():
 @tools_bp.route("/tools/language-fix/search")
 def language_fix_search():
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "non authentifié"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
     q = (request.args.get("q") or "").strip()
     libtype = (request.args.get("type") or "").strip()
@@ -579,7 +580,7 @@ def language_fix_search():
     try:
         plex = _get_local_plex(get_plex_token())
         if not plex:
-            return jsonify({"ok": False, "error": "Serveur Plex local introuvable"}), 500
+            return jsonify({"ok": False, "error": tr("msg.local_server_not_found")}), 500
         results = language_fix_service.search_media(plex, q, libtype)
         return jsonify({"ok": True, "results": results})
     except Exception as e:
@@ -590,11 +591,11 @@ def language_fix_search():
 @tools_bp.route("/tools/language-fix/episodes/<int:show_key>")
 def language_fix_episodes(show_key):
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "non authentifié"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
     try:
         plex = _get_local_plex(get_plex_token())
         if not plex:
-            return jsonify({"ok": False, "error": "Serveur Plex local introuvable"}), 500
+            return jsonify({"ok": False, "error": tr("msg.local_server_not_found")}), 500
         episodes = language_fix_service.list_episodes(plex, show_key)
         return jsonify({"ok": True, "episodes": episodes})
     except Exception as e:
@@ -605,16 +606,16 @@ def language_fix_episodes(show_key):
 @tools_bp.route("/tools/language-fix/probe/<int:rating_key>")
 def language_fix_probe(rating_key):
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "non authentifié"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
     mkvmerge_path, mkvpropedit_path = get_mkvtoolnix_binaries(current_app.config)
     if not mkvmerge_path:
-        return jsonify({"ok": False, "error": "MKVToolNix introuvable"}), 500
+        return jsonify({"ok": False, "error": tr("msg.mkvtoolnix_missing")}), 500
 
     try:
         plex = _get_local_plex(get_plex_token())
         if not plex:
-            return jsonify({"ok": False, "error": "Serveur Plex local introuvable"}), 500
+            return jsonify({"ok": False, "error": tr("msg.local_server_not_found")}), 500
         title, parts = language_fix_service.probe_item(plex, rating_key, mkvmerge_path)
         return jsonify({"ok": True, "title": title, "parts": parts})
     except Exception as e:
@@ -625,11 +626,11 @@ def language_fix_probe(rating_key):
 @tools_bp.route("/tools/language-fix/apply", methods=["POST"])
 def language_fix_apply():
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "non authentifié"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
     mkvmerge_path, mkvpropedit_path = get_mkvtoolnix_binaries(current_app.config)
     if not (mkvmerge_path and mkvpropedit_path):
-        return jsonify({"ok": False, "error": "MKVToolNix introuvable"}), 500
+        return jsonify({"ok": False, "error": tr("msg.mkvtoolnix_missing")}), 500
 
     data = request.get_json(silent=True) or {}
     rating_key = data.get("rating_key")
@@ -637,12 +638,12 @@ def language_fix_apply():
     edits = data.get("edits") or []
 
     if rating_key is None or part_index is None or not edits:
-        return jsonify({"ok": False, "error": "Paramètres manquants"}), 400
+        return jsonify({"ok": False, "error": tr("msg.missing_params")}), 400
 
     try:
         plex = _get_local_plex(get_plex_token())
         if not plex:
-            return jsonify({"ok": False, "error": "Serveur Plex local introuvable"}), 500
+            return jsonify({"ok": False, "error": tr("msg.local_server_not_found")}), 500
         tracks = language_fix_service.apply_fix(
             plex, int(rating_key), int(part_index), edits, mkvmerge_path, mkvpropedit_path
         )

@@ -234,7 +234,7 @@
         if (data.phase === "loading_sections") {
           percent = data.comparison_percent ?? 0;
           label = i18nFmt(_t.loading_plex, { percent, done: data.comparison_done || 0, total: data.comparison_total || 0 });
-          if (data.message && data.message !== "Chargement des bibliothèques Plex...") label += ` — ${data.message}`;
+          if (data.message && data.message !== {{ t("msg.loading_plex_libraries") | tojson }}) label += ` — ${data.message}`;
         } else if (data.phase === "scanning") {
           percent = data.estimated_percent ?? 0;
           const found = data.files_found || 0;

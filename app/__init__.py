@@ -9,7 +9,7 @@ from logging.handlers import TimedRotatingFileHandler
 from flask import Flask, render_template, session
 
 from .filters import register_filters
-from .i18n import translate
+from .i18n import translate, set_language, tr
 from .services.config_service import load_config
 from .services.ftp_download_service import start_ftp_queue_worker
 from .routes.ftp_routes import ftp_bp
@@ -55,6 +55,7 @@ def create_app():
     # Charger la config une seule fois
     app.config.update(load_config())
     app.config.setdefault("LANGUAGE", "fr")
+    set_language(app.config["LANGUAGE"])
     app.config.setdefault("LOG_LEVEL", "INFO")
     app.config.setdefault("LOG_RETENTION_DAYS", 7)
 
@@ -239,7 +240,7 @@ def create_app():
         wants_html = request.method == "GET" and "text/html" in (request.headers.get("Accept") or "")
         if wants_html:
             return redirect(url_for("auth.login"))
-        return jsonify({"ok": False, "success": False, "error": "non authentifié"}), 401
+        return jsonify({"ok": False, "success": False, "error": tr("msg.not_logged_in")}), 401
 
     # ------------------------------------------------------------------
     # Blueprints
@@ -268,7 +269,7 @@ def create_app():
         return render_template("error.html",
             code=404,
             icon="🔍",
-            message="Page introuvable.",
+            message=tr("msg.page_not_found"),
             detail=str(e)
         ), 404
 
@@ -277,7 +278,7 @@ def create_app():
         return render_template("error.html",
             code=403,
             icon="🚫",
-            message="Accès refusé.",
+            message=tr("msg.access_denied"),
             detail=str(e)
         ), 403
 
@@ -287,7 +288,7 @@ def create_app():
         return render_template("error.html",
             code=500,
             icon="💥",
-            message="Une erreur interne s'est produite.",
+            message=tr("msg.internal_error"),
             detail=str(e)
         ), 500
 

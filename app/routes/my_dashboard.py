@@ -17,6 +17,7 @@ from ..services.codec_upgrade_service import (
     compute_upgrades, hdr_from_name, dv_from_name, source_tag_from_path, load_services_config,
     save_services_config, set_skip,
 )
+from ..i18n import tr
 
 # Tags de service reconnus dans les noms de fichiers (en plus de ceux de la table)
 _KNOWN_SOURCE_TAGS = {
@@ -84,7 +85,7 @@ def my_dashboard():
             return render_template("error.html",
                 code=500,
                 icon="🖥️",
-                message="Aucun serveur Plex possédé trouvé sur ce compte.",
+                message=tr("msg.no_owned_server"),
                 detail=None
             ), 500
 
@@ -93,7 +94,7 @@ def my_dashboard():
             return render_template("error.html",
                 code=500,
                 icon="🔌",
-                message="Impossible de se connecter au serveur Plex local.",
+                message=tr("msg.local_server_unreachable"),
                 detail=None
             ), 500
 
@@ -373,8 +374,8 @@ def my_dashboard():
                 return render_template("error.html",
                     code=200,
                     icon="⛔",
-                    message="Analyse annulée.",
-                    detail="Vous pouvez relancer depuis Mon Serveur."
+                    message=tr("msg.analysis_cancelled"),
+                    detail=tr("msg.analysis_restart_hint")
                 )
 
             if section.title not in local_selected_libraries:
@@ -466,7 +467,7 @@ def my_dashboard():
         return render_template("error.html",
             code=500,
             icon="💥",
-            message="Une erreur s'est produite lors du chargement de Mon Serveur.",
+            message=tr("msg.my_server_error"),
             detail=str(e)
         ), 500
 
@@ -489,8 +490,8 @@ def my_dashboard_cancel():
         return jsonify({"success": False}), 401
     if _analysis_running:
         _analysis_cancel.set()
-        return jsonify({"success": True, "message": "Annulation demandée."})
-    return jsonify({"success": False, "message": "Aucune analyse en cours."}), 400
+        return jsonify({"success": True, "message": tr("msg.cancel_requested")})
+    return jsonify({"success": False, "message": tr("msg.no_analysis_running")}), 400
 
 
 @my_dashboard_bp.route("/my_dashboard/codec_skip", methods=["POST"])
@@ -501,7 +502,7 @@ def codec_skip():
     key = str(data.get("key") or "")[:300]
     action = data.get("action")
     if not key or action not in ("checked", "ignored", "clear"):
-        return jsonify({"success": False, "message": "Requête invalide."}), 400
+        return jsonify({"success": False, "message": tr("msg.invalid_request")}), 400
     set_skip(key, action, sig=str(data.get("sig") or "")[:40], confirmed=data.get("level") == "confirmed")
     return jsonify({"success": True})
 
@@ -517,14 +518,14 @@ def codec_services():
 @my_dashboard_bp.route("/search_tmdb", methods=["POST"])
 def search_tmdb():
     if not session.get("logged_in"):
-        return jsonify({"error": "Not logged in"}), 401
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
 
     data = request.json or {}
     title = data.get("title")
     media_type = data.get("type", "movie")
 
     if not title:
-        return jsonify({"error": "Title is required"}), 400
+        return jsonify({"error": tr("msg.title_required")}), 400
 
     api_key = current_app.config.get("TMDB_API_KEY", "")
     stream_avail, purchase_avail, _, _ = find_streaming_offers_tmdb(api_key, title, media_type=media_type)

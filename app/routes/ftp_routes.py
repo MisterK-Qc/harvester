@@ -28,6 +28,7 @@ from app.services.ignore_service import (
     add_ignore,
     remove_ignore,
 )
+from ..i18n import tr
 
 ftp_bp = Blueprint("ftp", __name__, url_prefix="/ftp")
 
@@ -56,18 +57,18 @@ def reindex():
         servers = current_app.config.get("FTP_SERVERS") or []
         ftp_cfg = next((s for s in servers if s.get("id") == ftp_id), None)
         if not ftp_cfg:
-            return jsonify({"success": False, "error": f"Serveur FTP '{ftp_id}' introuvable."}), 404
+            return jsonify({"success": False, "error": tr("msg.ftp_server_not_found", id=ftp_id)}), 404
 
     with ftp_index_lock:
         if ftp_index_status.get("running"):
-            return jsonify({"success": False, "error": "Un scan FTP est déjà en cours."}), 409
+            return jsonify({"success": False, "error": tr("msg.ftp_scan_running")}), 409
 
         ftp_index_status.update({
             "running": True, "finished": False, "phase": "starting",
             "current_root": None, "progress": 0, "total": 0,
             "files_found": 0, "estimated_total_files": None, "estimated_percent": 0,
             "comparison_done": 0, "comparison_total": 0, "comparison_percent": 0,
-            "message": "Démarrage du scan FTP...",
+            "message": tr("msg.ftp_scan_start"),
         })
 
     try:
@@ -82,7 +83,7 @@ def reindex():
             ftp_index_status.update({
                 "running": False, "finished": False, "phase": "idle",
                 "current_root": None, "estimated_percent": None,
-                "comparison_percent": 0, "message": f"Erreur index FTP: {e}",
+                "comparison_percent": 0, "message": tr("msg.ftp_index_error", error=e),
             })
         raise
     
@@ -95,8 +96,8 @@ def cancel_scan():
         is_comparing = phase in ("comparing_dashboard",)
         if is_running or is_comparing:
             ftp_index_status["cancel_requested"] = True
-            return jsonify({"success": True, "message": "Annulation demandée."})
-    return jsonify({"success": False, "message": "Aucun scan en cours."}), 400
+            return jsonify({"success": True, "message": tr("msg.cancel_requested")})
+    return jsonify({"success": False, "message": tr("msg.no_scan_running")}), 400
 
 
 @ftp_bp.route("/index_status", methods=["GET"])
@@ -154,7 +155,7 @@ def queue_download_batch():
     job_ids, errors = create_ftp_download_jobs_batch(episodes)
 
     if not job_ids:
-        return jsonify({"success": False, "error": "; ".join(errors) or "Aucun job créé"}), 400
+        return jsonify({"success": False, "error": "; ".join(errors) or tr("msg.no_job_created")}), 400
 
     return jsonify({
         "success": True,
