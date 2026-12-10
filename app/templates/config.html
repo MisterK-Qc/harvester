@@ -88,10 +88,10 @@
 
   {% set _admin_id = config.get('PLEX_ADMIN_ACCOUNT_ID') %}
   {% if _admin_id %}
-  <div class="admin-lock-line" title="Pour changer d'admin : vider PLEX_ADMIN_ACCOUNT_ID dans config.json"
+  <div class="admin-lock-line" title="{{ t('config.admin_change_hint') }}"
        style="margin-bottom:.75rem;font-size:.9rem;color:#4caf50;">
-    🔒 Admin : <strong>{{ config.get('PLEX_ADMIN_USERNAME') or ('ID ' ~ _admin_id) }}</strong>
-    <span style="opacity:.75;">(seul compte autorisé)</span>
+    {{ t('config.admin_label') }} <strong>{{ config.get('PLEX_ADMIN_USERNAME') or ('ID ' ~ _admin_id) }}</strong>
+    <span style="opacity:.75;">{{ t("config.admin_only") }}</span>
   </div>
   {% endif %}
 
@@ -144,22 +144,21 @@
           <label class="checkbox-label">
             <input type="checkbox" name="playlist_auto_sync" id="playlist_auto_sync"
                    {% if config.get('PLAYLIST_AUTO_SYNC') %}checked{% endif %}>
-            Synchronisation automatique des playlists
+            {{ t("config.playlist_auto_sync") }}
           </label>
           <p class="muted" style="margin:.3rem 0 .5rem; font-size:.82rem;">
-            Re-vérifie les placeholders ⏳ de toutes les playlists sauvegardées et met Plex à jour si de nouveaux items sont disponibles.
-            Le token Plex est sauvegardé automatiquement à la connexion.
+            {{ t("config.playlist_auto_sync_desc") }}
           </p>
           <div class="row-inline" style="align-items:flex-end;gap:.75rem;">
             <div>
-              <label for="playlist_auto_sync_time">Heure de sync</label>
+              <label for="playlist_auto_sync_time">{{ t("config.playlist_auto_sync_time") }}</label>
               <input type="time" id="playlist_auto_sync_time" name="playlist_auto_sync_time"
                      value="{{ config.get('PLAYLIST_AUTO_SYNC_TIME','00:00') }}">
             </div>
             <div style="flex:1">
-              <label>Token Plex (scheduler)</label>
+              <label>{{ t("config.scheduler_token") }}</label>
               <input type="text" readonly
-                     value="{{ '● Enregistré' if config.get('PLEX_TOKEN_SCHEDULER') else '✗ Non enregistré — connecte-toi pour le sauvegarder' }}"
+                     value="{{ t('config.scheduler_token_saved') if config.get('PLEX_TOKEN_SCHEDULER') else t('config.scheduler_token_missing') }}"
                      style="color:{{ '#4caf50' if config.get('PLEX_TOKEN_SCHEDULER') else '#f44336' }};cursor:default;">
             </div>
           </div>
@@ -167,11 +166,10 @@
             <label class="checkbox-label">
               <input type="checkbox" name="playlist_auto_push_sync" id="playlist_auto_push_sync"
                      {% if config.get('PLAYLIST_AUTO_PUSH_SYNC') %}checked{% endif %}>
-              Synchronisation push automatique
+              {{ t("config.playlist_auto_push_sync") }}
             </label>
             <p class="muted" style="margin:.3rem 0 0; font-size:.82rem;">
-              Compare le nombre d'éléments de chaque playlist dans Plex avec le store Harvester.
-              Si Plex en a moins (ex : item ajouté manuellement, playlist supprimée), re-pousse automatiquement.
+              {{ t("config.playlist_auto_push_sync_desc") }}
             </p>
           </div>
         </div>
@@ -182,25 +180,22 @@
           <label class="checkbox-label">
             <input type="checkbox" name="streaming_label_auto_sync" id="streaming_label_auto_sync"
                    {% if config.get('STREAMING_LABEL_AUTO_SYNC') %}checked{% endif %}>
-            Vérification automatique des étiquettes streaming
+            {{ t("config.streaming_auto_sync") }}
           </label>
           <p class="muted" style="margin:.3rem 0 .5rem; font-size:.82rem;">
-            Lance l'outil « Étiquettes streaming » (page Outils) à intervalle régulier sur toutes les
-            bibliothèques films/séries. Un item déjà étiqueté n'est jamais retouché — seuls les
-            nouveaux items sont vérifiés, donc un intervalle court a un coût négligeable. Utilise le
-            même token Plex (scheduler) que la synchro playlists.
+            {{ t("config.streaming_auto_sync_desc") }}
           </p>
           <div class="row-inline" style="align-items:flex-end;gap:.75rem;">
             <div>
-              <label for="streaming_label_auto_sync_interval">Intervalle (minutes)</label>
+              <label for="streaming_label_auto_sync_interval">{{ t("config.interval_minutes") }}</label>
               <input type="number" id="streaming_label_auto_sync_interval" name="streaming_label_auto_sync_interval"
                      min="15" step="15"
                      value="{{ config.get('STREAMING_LABEL_AUTO_SYNC_INTERVAL_MINUTES',60) }}">
             </div>
             <div style="flex:1">
-              <label>Token Plex (scheduler)</label>
+              <label>{{ t("config.scheduler_token") }}</label>
               <input type="text" readonly
-                     value="{{ '● Enregistré' if config.get('PLEX_TOKEN_SCHEDULER') else '✗ Non enregistré — connecte-toi pour le sauvegarder' }}"
+                     value="{{ t('config.scheduler_token_saved') if config.get('PLEX_TOKEN_SCHEDULER') else t('config.scheduler_token_missing') }}"
                      style="color:{{ '#4caf50' if config.get('PLEX_TOKEN_SCHEDULER') else '#f44336' }};cursor:default;">
             </div>
           </div>
@@ -262,7 +257,7 @@
             <small class="muted">{{ t("config.compare_filter_labels_example") }}</small>
           </label>
           <input type="text" id="show_only_labels" name="show_only_labels"
-                 placeholder="Plex personnel" value="{{ config.get('SHOW_ONLY_LABELS', [])|join(', ') }}">
+                 placeholder="{{ t('config.show_only_labels_placeholder') }}" value="{{ config.get('SHOW_ONLY_LABELS', [])|join(', ') }}">
         </div>
         <div>
           <label for="excluded_libraries">{{ t("config.excluded_libraries") }}<br>
@@ -312,7 +307,7 @@
             <div class="alias-row row-inline" style="align-items:center; gap:.5rem; margin-bottom:.4rem;">
               <span style="flex:1; padding:.3rem; font-size:.9rem;">{{ plex_title }}</span>
               <span style="color:#888;">→</span>
-              <span style="flex:1; padding:.3rem; font-size:.9rem;">{{ entry.ftp_title }}{% if entry.media_type %} <small class="muted">({{ entry.media_type }})</small>{% endif %} <small class="muted" style="opacity:.6;">via {{ entry.source | upper }}</small></span>
+              <span style="flex:1; padding:.3rem; font-size:.9rem;">{{ entry.ftp_title }}{% if entry.media_type %} <small class="muted">({{ entry.media_type }})</small>{% endif %} <small class="muted" style="opacity:.6;">{{ t("config.alias_via", source=entry.source | upper) }}</small></span>
               <button type="button" class="button-secondary btn-promote-alias" data-title="{{ plex_title | e }}" style="padding:.2rem .5rem; font-size:.8rem; white-space:nowrap;">{{ t("config.alias_promote") }}</button>
               <button type="button" class="button-danger btn-delete-alias" data-title="{{ plex_title | e }}" style="padding:.2rem .5rem; font-size:.8rem;">✕</button>
             </div>
@@ -398,11 +393,11 @@
             <div class="row-inline" style="margin-top:.5rem;">
               <div style="flex:1">
                 <label>{{ t("config.ftp_server_dl_movies") }}</label>
-                <input type="text" class="srv-dl-movies" value="{{ srv.get('download_dir_movies','') }}" placeholder="\\10.0.0.3\Backup\Films" spellcheck="false">
+                <input type="text" class="srv-dl-movies" value="{{ srv.get('download_dir_movies','') }}" placeholder="{{ t('config.ftp_dl_movies_placeholder') }}" spellcheck="false">
               </div>
               <div style="flex:1">
                 <label>{{ t("config.ftp_server_dl_shows") }}</label>
-                <input type="text" class="srv-dl-shows" value="{{ srv.get('download_dir_shows','') }}" placeholder="\\10.0.0.3\Backup\Series" spellcheck="false">
+                <input type="text" class="srv-dl-shows" value="{{ srv.get('download_dir_shows','') }}" placeholder="{{ t('config.ftp_dl_shows_placeholder') }}" spellcheck="false">
               </div>
             </div>
             <div style="margin-top:.5rem;">
@@ -620,24 +615,23 @@
     <div class="config-card" id="card-spotify" draggable="false">
       <div class="card-header">
         <span class="drag-handle" title="{{ t('config.drag_handle_title') }}">⠿</span>
-        <span class="card-title">🎧 Téléchargement Spotify</span>
+        <span class="card-title">{{ t("config.spotify_header") }}</span>
       </div>
       <div class="card-body">
         <p class="muted" style="font-size:.82rem; margin:0 0 .3rem;">
-          Réglages pour l'outil "Téléchargement Spotify" (page Outils) via <code>spotdl</code>.
-          Le lien à télécharger se saisit directement sur cette page-là, pas ici.
+          {{ t("config.spotify_desc") | safe }}
         </p>
 
         <div>
-          <label for="spotify_output_dir">Dossier de destination</label>
+          <label for="spotify_output_dir">{{ t("config.spotify_output_dir") }}</label>
           <input type="text" id="spotify_output_dir" name="spotify_output_dir"
                  value="{{ config.get('SPOTIFY_OUTPUT_DIR','') }}"
-                 placeholder="/mnt/user/Plex/Musique" spellcheck="false">
+                 placeholder="{{ t('config.spotify_output_placeholder') }}" spellcheck="false">
         </div>
 
         <div class="row-inline" style="margin-top:.5rem;">
           <div style="flex:1">
-            <label for="spotify_format">Format par défaut</label>
+            <label for="spotify_format">{{ t("config.spotify_format") }}</label>
             <select id="spotify_format" name="spotify_format">
               {% set sfmt = config.get('SPOTIFY_FORMAT','mp3') %}
               {% for fmt in ['mp3','flac','m4a','ogg','opus','wav'] %}
@@ -646,40 +640,38 @@
             </select>
           </div>
           <div style="flex:1">
-            <label for="spotify_bitrate">Bitrate par défaut</label>
+            <label for="spotify_bitrate">{{ t("config.spotify_bitrate") }}</label>
             <input type="text" id="spotify_bitrate" name="spotify_bitrate" value="{{ config.get('SPOTIFY_BITRATE','auto') }}" placeholder="auto, 128k, 320k...">
           </div>
         </div>
 
         <div class="row-inline" style="margin-top:.5rem;">
           <div style="flex:1">
-            <label for="spotify_threads">Téléchargements parallèles</label>
+            <label for="spotify_threads">{{ t("config.spotify_threads") }}</label>
             <input type="number" id="spotify_threads" name="spotify_threads" min="1" max="16" value="{{ config.get('SPOTIFY_THREADS',4) }}">
           </div>
           <div style="flex:1">
-            <label for="spotify_max_retries">Essais en cas d'échec</label>
+            <label for="spotify_max_retries">{{ t("config.spotify_retries") }}</label>
             <input type="number" id="spotify_max_retries" name="spotify_max_retries" min="0" max="10" value="{{ config.get('SPOTIFY_MAX_RETRIES',2) }}">
           </div>
         </div>
 
         <div class="row-inline" style="margin-top:.5rem;">
           <div style="flex:1">
-            <label for="spotify_client_id">Client ID Spotify</label>
-            <input type="text" id="spotify_client_id" name="spotify_client_id" value="{{ config.get('SPOTIFY_CLIENT_ID','') }}" placeholder="Depuis developer.spotify.com/dashboard" spellcheck="false">
+            <label for="spotify_client_id">{{ t("config.spotify_client_id") }}</label>
+            <input type="text" id="spotify_client_id" name="spotify_client_id" value="{{ config.get('SPOTIFY_CLIENT_ID','') }}" placeholder="{{ t('config.spotify_client_id_placeholder') }}" spellcheck="false">
           </div>
           <div style="flex:1">
-            <label for="spotify_client_secret">Client Secret Spotify</label>
-            <input type="password" id="spotify_client_secret" name="spotify_client_secret" value="" autocomplete="new-password" placeholder="{{ '●●●●●● enregistré (vide = conserver)' if config.get('SPOTIFY_CLIENT_SECRET') else '' }}" spellcheck="false">
+            <label for="spotify_client_secret">{{ t("config.spotify_client_secret") }}</label>
+            <input type="password" id="spotify_client_secret" name="spotify_client_secret" value="" autocomplete="new-password" placeholder="{{ t('config.spotify_secret_saved') if config.get('SPOTIFY_CLIENT_SECRET') else '' }}" spellcheck="false">
           </div>
         </div>
         <p class="muted" style="margin:.3rem 0 0; font-size:.82rem;">
-          Recommandé (Spotify a rendu le mode anonyme peu fiable) : créez une app sur
-          <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>
-          pour obtenir vos identifiants.
+          {{ t("config.spotify_credentials_hint", link='<a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>') | safe }}
         </p>
 
         <div style="margin-top:.5rem;">
-          <label for="spotify_cookie_file">Fichier cookies (optionnel, pour pistes/playlists privées)</label>
+          <label for="spotify_cookie_file">{{ t("config.spotify_cookie_file") }}</label>
           <input type="text" id="spotify_cookie_file" name="spotify_cookie_file" value="{{ config.get('SPOTIFY_COOKIE_FILE','') }}" placeholder="/config/spotify_cookies.txt" spellcheck="false">
         </div>
 
@@ -687,12 +679,10 @@
           <label class="checkbox-label">
             <input type="checkbox" name="spotify_user_auth" id="spotify_user_auth"
                    {% if config.get('SPOTIFY_USER_AUTH') %}checked{% endif %}>
-            Authentification utilisateur (--user-auth)
+            {{ t("config.spotify_user_auth") }}
           </label>
           <p class="muted" style="margin:.3rem 0 0; font-size:.82rem;">
-            Uniquement pour accéder aux "Liked Songs" ou playlists privées liées à votre compte.
-            Déclenche un flow OAuth navigateur — ne fonctionne pas dans un container headless
-            sans autorisation préalable. Laissez décoché pour les playlists publiques (recommandé).
+            {{ t("config.spotify_user_auth_desc") }}
           </p>
         </div>
       </div>
