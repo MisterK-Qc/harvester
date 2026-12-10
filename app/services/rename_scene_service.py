@@ -323,6 +323,7 @@ def get_media_info(filepath):
         "hdr": None, "writing_app": None, "encoded_by": None,
         "meta_title": None, "subtitle_format": None,
         "audio_tracks": [], "sub_tracks": [], "encoded_date": None,
+        "custom_audio": False,
     }
 
     for track in mi.tracks:
@@ -331,6 +332,13 @@ def get_media_info(filepath):
             info["encoded_by"]  = track.encoded_by or track.comment or ""
             info["meta_title"]  = track.title or track.movie_name or ""
             info["encoded_date"] = track.encoded_date or track.tagged_date or ""
+            # Tag global posé par le Multi Audio Merger (audio ajouté d'une autre source)
+            try:
+                gdata = track.to_data()
+            except Exception:
+                gdata = {}
+            if any(str(k).lower() == "harvester_custom_audio" for k in gdata):
+                info["custom_audio"] = True
 
         elif track.track_type == "Video" and info["video_codec"] is None:
             h = track.height or 0
@@ -404,6 +412,10 @@ def get_media_info(filepath):
             else: a_codec = codec[:6] if codec else "UNK"
 
             info["audio_tracks"].append({"lang": lang, "codec": a_codec, "channels": ch_tag})
+            # Repli : nom de piste posé par le Multi Audio Merger
+            a_title = (track.title or "").lower()
+            if a_title.endswith("(synchro)") or a_title.endswith("(synced)"):
+                info["custom_audio"] = True
             if info["audio_codec"] is None:
                 info["audio_codec"]    = a_codec
                 info["audio_channels"] = ch_tag
@@ -1107,7 +1119,7 @@ def parse_original_name(stem):
 
 def build_scene_name(title, episode_tag, ep_title, resolution, service, source,
                      video_codec, audio_codec, audio_channels, hdr, team, lang_tag=None,
-                     edition=None, subtitle=None, team_name=None):
+                     edition=None, subtitle=None, team_name=None, custom=False):
     is_episode = bool(episode_tag and re.match(r'S\d{2}E\d+', str(episode_tag)))
     # For movies: subtitle is part of the title section (before year/resolution)
     # so Plex can see the full distinguishing title.
@@ -1125,6 +1137,8 @@ def build_scene_name(title, episode_tag, ep_title, resolution, service, source,
     if resolution:     parts.append(resolution)
     if service and source: parts.append(f"{service} {source}")
     elif source:       parts.append(source)
+    # Audio ajouté depuis une autre source : convention P2P "Custom" après la source
+    if custom:         parts.append("Custom")
     if lang_tag:       parts.append(lang_tag)
     if hdr:            parts.append(hdr)
     if audio_codec and audio_channels: parts.append(f"{audio_codec} {audio_channels}")
@@ -1583,6 +1597,9 @@ def process_file(filepath, opts, stats):
         _p(tr("log.rn_language", value=lang_tag))
     if edition:
         _p(tr("log.rn_edition", value=edition))
+    custom = bool(mi.get("custom_audio"))
+    if custom:
+        _p(tr("log.rn_custom_audio"))
 
     effective_team = opts.team or team_name
 
@@ -1592,7 +1609,7 @@ def process_file(filepath, opts, stats):
         video_codec=video_codec, audio_codec=audio_codec,
         audio_channels=audio_channels, hdr=hdr, team=team,
         lang_tag=lang_tag, edition=edition, subtitle=subtitle,
-        team_name=effective_team,
+        team_name=effective_team, custom=custom,
     )
     if len(new_stem) > 180:
         new_stem = new_stem[:180].rstrip()

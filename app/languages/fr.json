@@ -716,6 +716,8 @@
   "tools.lf_choose_lang": "Choisis au moins une langue à corriger.",
   "tools.lf_fixing": "Correction en cours…",
   "tools.lf_fixed": "✅ Fichier corrigé — analyse Plex lancée, la langue affichée sera à jour dans quelques secondes.",
+  "tools.ma_mark_custom": "Marquer « Custom »",
+  "tools.ma_mark_custom_hint": "Ajoute un tag dans le MKV et « (synchro) » au nom de la piste ajoutée ; Rename Scene ajoutera alors « Custom » après la source.",
 
   "common.network_error": "Erreur réseau",
   "common.unknown_error": "Erreur inconnue",
@@ -984,6 +986,8 @@
   "log.ma_lang_fr_title": "ℹ️ Langue non détectée pour '{f_name}' — assignée 'fr' (titre français)",
   "log.ma_forced": " [forcé]",
   "log.sl_source_title_year": "TMDb (titre+année)",
+  "log.ma_track_synced": "{name} (synchro)",
+  "log.rn_custom_audio": "  🎛️ Audio custom : piste ajoutée par Multi Audio Merger → « Custom »",
 
   "genre.action": "Action",
   "genre.adventure": "Aventure",

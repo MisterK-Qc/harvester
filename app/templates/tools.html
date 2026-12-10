@@ -493,6 +493,7 @@
         <div class="opts-grid">
           <label class="opt-card"><input type="checkbox" id="da-dryrun" checked><span>{{ t("tools.rename_opt_dryrun") }}</span></label>
           <label class="opt-card"><input type="checkbox" id="da-recursive"><span>{{ t("tools.ma_recursive") }}</span></label>
+          <label class="opt-card" title="{{ t('tools.ma_mark_custom_hint') }}"><input type="checkbox" id="da-custom" checked><span>{{ t("tools.ma_mark_custom") }}</span></label>
         </div>
       </div>
       <details style="margin-bottom:1rem;">
@@ -574,6 +575,7 @@
         <div class="tools-section-label">{{ t("tools.options") }}</div>
         <div class="opts-grid">
           <label class="opt-card"><input type="checkbox" id="da-dryrun-manual" checked><span>{{ t("tools.rename_opt_dryrun") }}</span></label>
+          <label class="opt-card" title="{{ t('tools.ma_mark_custom_hint') }}"><input type="checkbox" id="da-custom-manual" checked><span>{{ t("tools.ma_mark_custom") }}</span></label>
         </div>
       </div>
 
@@ -1114,6 +1116,7 @@ const _T = {
         lang_ref:       document.getElementById('da-lang-ref').value || null,
         lang_sec:       document.getElementById('da-lang-sec').value || null,
         dry_run:        document.getElementById('da-dryrun-manual').checked,
+        mark_custom:    document.getElementById('da-custom-manual').checked,
         sync_points:    syncPoints.length ? syncPoints : null,
         prev_offset_ms: prevOffsetRaw ? parseFloat(prevOffsetRaw) : 0,
         prev_speed:     prevSpeedRaw  ? parseFloat(prevSpeedRaw)  : 1.0,
@@ -1128,6 +1131,7 @@ const _T = {
         directory:      path,
         dry_run:        document.getElementById('da-dryrun').checked,
         recursive:      document.getElementById('da-recursive').checked,
+        mark_custom:    document.getElementById('da-custom').checked,
         hint_offset_ms: hintRaw   ? parseFloat(hintRaw)   : 0,
         hint_atempo:    atempoRaw ? parseFloat(atempoRaw) : 0,
       };

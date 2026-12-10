@@ -524,6 +524,7 @@ def multi_audio_run():
         tmdb_api_key=current_app.config.get("TMDB_API_KEY", ""),
         hint_offset_ms=hint_offset_ms,
         hint_atempo=hint_atempo,
+        mark_custom=bool(data.get("mark_custom", True)),
     )
     return jsonify({"ok": True})
 

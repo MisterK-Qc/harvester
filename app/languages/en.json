@@ -716,6 +716,8 @@
   "tools.lf_choose_lang": "Choose at least one language to fix.",
   "tools.lf_fixing": "Fixing…",
   "tools.lf_fixed": "✅ File fixed — Plex analysis started, the displayed language will update in a few seconds.",
+  "tools.ma_mark_custom": "Mark as \"Custom\"",
+  "tools.ma_mark_custom_hint": "Adds a tag to the MKV and \"(synced)\" to the added track name; Rename Scene will then add \"Custom\" after the source.",
 
   "common.network_error": "Network error",
   "common.unknown_error": "Unknown error",
@@ -984,6 +986,8 @@
   "log.ma_lang_fr_title": "ℹ️ Language not detected for '{f_name}' — assigned 'fr' (French title)",
   "log.ma_forced": " [forced]",
   "log.sl_source_title_year": "TMDb (title+year)",
+  "log.ma_track_synced": "{name} (synced)",
+  "log.rn_custom_audio": "  🎛️ Custom audio: track added by Multi Audio Merger → \"Custom\"",
 
   "genre.action": "Action",
   "genre.adventure": "Adventure",

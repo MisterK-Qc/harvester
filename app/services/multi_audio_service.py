@@ -142,7 +142,13 @@ _state: dict = {
     "failed": 0,
     "total": 0,
     "processed": 0,
+    # Marque le fichier fusionné comme "Custom" (tag global MKV + nom de piste)
+    # pour que Rename Scene ajoute "Custom" après la source.
+    "mark_custom": True,
 }
+
+# Tag global Matroska écrit par le Multi Audio Merger ; lu par Rename Scene.
+CUSTOM_AUDIO_TAG = "HARVESTER_CUSTOM_AUDIO"
 
 
 def get_multi_audio_status() -> dict:
@@ -1180,10 +1186,15 @@ def _mux_multi_audio(
         str(ref_video.path),
     ]
 
+    with _lock:
+        mark_custom = bool(_state.get("mark_custom", True))
+
     VIDEO_EXTS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts"}
     for sec_path, sec_lang, _, offset_sec in secondary_audios:
         sec_lang_code = LANG_CODES.get(sec_lang, "und")
         sec_name = LANG_NAMES.get(sec_lang, sec_lang)
+        if mark_custom:
+            sec_name = tr("log.ma_track_synced", name=sec_name)
         sec_audio_tid = _get_audio_track_id(sec_path)
 
         if sec_path.suffix.lower() in VIDEO_EXTS:
@@ -1197,6 +1208,21 @@ def _mux_multi_audio(
             delay_ms = int(offset_sec * 1000)
             cmd.extend(["--sync", f"{sec_audio_tid}:{delay_ms}"])
         cmd.append(str(sec_path))
+
+    tags_file = None
+    if mark_custom:
+        # Tag global persistant : survit aux renommages, lisible par mediainfo.
+        langs = ",".join(LANG_CODES.get(l, "und") for _, l, _, _ in secondary_audios)
+        tags_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<Tags><Tag><Targets><TargetTypeValue>50</TargetTypeValue></Targets>'
+            f'<Simple><Name>{CUSTOM_AUDIO_TAG}</Name><String>{langs}</String></Simple>'
+            '</Tag></Tags>\n'
+        )
+        fd, tags_file = tempfile.mkstemp(suffix=".xml", prefix="harvester_tags_")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(tags_xml)
+        cmd[3:3] = ["--global-tags", tags_file]
 
     _log(f"  mkvmerge: {' '.join(cmd)}")
     try:
@@ -1212,6 +1238,12 @@ def _mux_multi_audio(
     except subprocess.TimeoutExpired:
         _log("  ❌ mkvmerge timeout")
         return False
+    finally:
+        if tags_file:
+            try:
+                os.unlink(tags_file)
+            except OSError:
+                pass
 
 
 # ---------------------------------------------------------------------------
@@ -1568,11 +1600,13 @@ def start_multi_audio_job(directory: str = "", dry_run: bool = True,
                           prev_speed: float = 1.0,
                           tmdb_api_key: str = "",
                           hint_offset_ms: float = 0.0,
-                          hint_atempo: float = 0.0) -> bool:
+                          hint_atempo: float = 0.0,
+                          mark_custom: bool = True) -> bool:
     with _lock:
         if _state["running"]:
             return False
         _state.update({
+            "mark_custom": bool(mark_custom),
             "running": True,
             "done": False,
             "log": deque(maxlen=500),
