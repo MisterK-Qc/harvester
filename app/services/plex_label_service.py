@@ -8,6 +8,7 @@ import requests
 from plexapi.myplex import MyPlexAccount
 
 from .tmdb_service import find_streaming_offers_tmdb
+from app.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +168,7 @@ def _worker(plex_token, api_key, library_configs, watch_region, providers):
             None,
         )
         if not server:
-            _log("❌ Serveur Plex local introuvable")
+            _log(tr("msg.log_local_server_not_found"))
             return
 
         plex = server.connect()
@@ -179,10 +180,10 @@ def _worker(plex_token, api_key, library_configs, watch_region, providers):
                 for item in section.all():
                     all_items.append((item, media_type))
             except Exception as e:
-                _log(f"❌ Bibliothèque '{lib_name}': {e}")
+                _log(tr("msg.log_library_error", library=lib_name, error=e))
 
         _update(total=len(all_items))
-        _log(f"▶ {len(all_items)} item(s) dans {len(library_configs)} bibliothèque(s)")
+        _log(tr("msg.log_sl_items", items=len(all_items), libraries=len(library_configs)))
 
         labeled = skipped = already_labeled = errors = 0
 
@@ -238,10 +239,10 @@ def _worker(plex_token, api_key, library_configs, watch_region, providers):
 
             time.sleep(0.25)
 
-        _log(f"✔ Terminé — {labeled} labellisés, {already_labeled} déjà étiquetés, {skipped} sans ID TMDb, {errors} erreur(s)")
+        _log(tr("msg.log_sl_done", labeled=labeled, already=already_labeled, skipped=skipped, errors=errors))
 
     except Exception as e:
-        _log(f"❌ Erreur fatale: {e}")
+        _log(tr("msg.log_fatal_error", error=e))
         logger.error("[LabelService] Fatal error", exc_info=True)
     finally:
         _update(running=False, done=True)

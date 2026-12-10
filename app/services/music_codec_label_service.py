@@ -18,6 +18,7 @@ import threading
 import time
 
 from plexapi.myplex import MyPlexAccount
+from app.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +82,7 @@ def _worker(plex_token, library_name):
             None,
         )
         if not server:
-            _log("❌ Serveur Plex local introuvable")
+            _log(tr("msg.log_local_server_not_found"))
             return
 
         plex = server.connect()
@@ -89,7 +90,7 @@ def _worker(plex_token, library_name):
         albums = section.albums()
 
         _update(total=len(albums))
-        _log(f"▶ {len(albums)} album(s) dans '{library_name}'")
+        _log(tr("msg.log_mc_albums", count=len(albums), library=library_name))
 
         labeled = unchanged = errors = 0
 
@@ -127,10 +128,10 @@ def _worker(plex_token, library_name):
 
             time.sleep(0.05)
 
-        _log(f"✔ Terminé — {labeled} mis à jour, {unchanged} déjà à jour, {errors} erreur(s)")
+        _log(tr("msg.log_mc_done", labeled=labeled, unchanged=unchanged, errors=errors))
 
     except Exception as e:
-        _log(f"❌ Erreur fatale: {e}")
+        _log(tr("msg.log_fatal_error", error=e))
         logger.error("[MusicCodecLabelService] Fatal error", exc_info=True)
     finally:
         _update(running=False, done=True)

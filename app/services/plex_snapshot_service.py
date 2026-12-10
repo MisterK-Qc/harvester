@@ -8,6 +8,7 @@ from plexapi.myplex import MyPlexAccount
 
 from app.config_paths import CACHE_DIR
 from app.services.plex_service import connect_to_server
+from app.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -34,11 +35,11 @@ def create_snapshot(plex_token, label=""):
         None,
     )
     if not my_server_res:
-        raise RuntimeError("Serveur Plex local introuvable.")
+        raise RuntimeError(tr("msg.local_server_not_found"))
 
     server = connect_to_server(my_server_res, plex_token, prefer_local=True)
     if not server:
-        raise RuntimeError("Impossible de se connecter au serveur Plex local.")
+        raise RuntimeError(tr("msg.local_server_unreachable"))
 
     libraries = []
     for section in server.library.sections():
@@ -154,7 +155,7 @@ def _safe_filename(name):
     """Valide le nom de fichier pour éviter la traversée de répertoire."""
     name = os.path.basename(name)
     if not re.match(r'^snapshot_[\d_-]+\.json$', name):
-        raise ValueError(f"Nom de snapshot invalide : {name}")
+        raise ValueError(tr("msg.invalid_snapshot_name", name=name))
     return name
 
 

@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import logging
+from app.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -313,7 +314,7 @@ def get_media_info(filepath):
     try:
         mi = _MediaInfo.parse(filepath)
     except Exception as e:
-        _p(f"  ⚠️  Impossible d'analyser {Path(filepath).name} : {e}")
+        _p(tr("log.rn_cannot_analyze", file=Path(filepath).name, error=e))
         return None
 
     info = {
@@ -465,13 +466,13 @@ def _dedupe_dest(dest_dir, filename):
 def _move_file(filepath, dest_dir, filename, dry_run):
     """Déplace filepath vers dest_dir/filename (dédupliqué). Retourne le Path final ou None si échec."""
     if dry_run:
-        _p(f"  🔍 [DRY RUN] Déplacement simulé → {dest_dir / filename}")
+        _p(tr("log.rn_dry_move", dest=dest_dir / filename))
         return dest_dir / filename
 
     try:
         dest_dir.mkdir(parents=True, exist_ok=True)
     except Exception as e:
-        _p(f"  ⚠️  Impossible de créer {dest_dir} : {e}")
+        _p(tr("log.rn_cannot_create", path=dest_dir, error=e))
         return None
 
     dest = _dedupe_dest(dest_dir, filename)
@@ -481,7 +482,7 @@ def _move_file(filepath, dest_dir, filename, dry_run):
         try:
             shutil.move(str(filepath), str(dest))
         except Exception as e:
-            _p(f"  ⚠️  Impossible de déplacer vers {dest_dir} : {e}")
+            _p(tr("log.rn_cannot_move_to", path=dest_dir, error=e))
             return None
     return dest
 
@@ -490,7 +491,7 @@ def move_to_corrupted(filepath, corrupted_dir, dry_run):
     """Déplace un fichier corrompu vers le dossier de quarantaine (évite d'écraser)."""
     dest = _move_file(filepath, Path(corrupted_dir), filepath.name, dry_run)
     if dest and not dry_run:
-        _p(f"  📦 Déplacé vers Corrompus : {dest.name}")
+        _p(tr("log.rn_moved_corrupted", file=dest.name))
     return dest
 
 
@@ -518,7 +519,7 @@ def sort_output_file(filepath, new_name, opts, category, title=None, year=None, 
         dest = _move_file(filepath, root / "Non_Renommés", new_name, opts.dry_run)
 
     if dest and not opts.dry_run:
-        _p(f"  📦 Déplacé → {dest}")
+        _p(tr("log.rn_moved", dest=dest))
     return dest
 
 
@@ -772,24 +773,24 @@ def tmdb_lookup(title, year, candidates=None, is_series=False):
     cache_key = f"{title}|{year}|{is_series}|{TMDB_COUNTRY}"
     if cache_key in _tmdb_full_cache:
         return _tmdb_full_cache[cache_key]
-    _p(f"  🎬 TMDB : recherche «{title}» ({year or '?'})...")
+    _p(tr("log.rn_tmdb_search", title=title, year=year or '?'))
     time.sleep(0.25)
     tmdb_id, media_type = tmdb_search(title, year, is_series)
     if not tmdb_id:
-        _p("  ⚠️  TMDB : titre non trouvé")
+        _p(tr("log.rn_tmdb_not_found"))
         _tmdb_full_cache[cache_key] = (None, None)
         return None, None
     service, source = tmdb_watch_providers(tmdb_id, media_type)
     if service:
-        _p(f"  ✅ TMDB : trouvé sur {service}")
+        _p(tr("log.rn_tmdb_found", service=service))
         _tmdb_full_cache[cache_key] = (service, source)
         return service, source
     elif source == "WEB-DL":
-        _p("  ⚠️  TMDB : plusieurs services — ambiguïté")
+        _p(tr("log.rn_tmdb_ambiguous"))
         _tmdb_full_cache[cache_key] = (None, "WEB-DL")
         return None, "WEB-DL"
     else:
-        _p("  ⚠️  TMDB : aucun provider CA")
+        _p(tr("log.rn_tmdb_no_provider"))
         _tmdb_full_cache[cache_key] = (None, None)
         return None, None
 
@@ -832,7 +833,7 @@ def justwatch_lookup(title, year, candidates, country=None):
     key = f"{title}|{year}|{country}"
     if key in _jw_cache:
         return _jw_cache[key]
-    _p(f"  🔍 JustWatch : recherche «{title}» ({year or '?'})...")
+    _p(tr("log.rn_jw_search", title=title, year=year or '?'))
     query = """
     query Search($searchTitlesFilter: TitleFilter!, $country: Country!, $language: Language!) {
       popularTitles(country: $country, filter: $searchTitlesFilter, first: 10) {
@@ -857,7 +858,7 @@ def justwatch_lookup(title, year, candidates, country=None):
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception as e:
-        _p(f"  ⚠️  JustWatch inaccessible : {e}")
+        _p(tr("log.rn_jw_unreachable", error=e))
         _jw_cache[key] = None
         return None
     time.sleep(0.4)
@@ -885,14 +886,14 @@ def justwatch_lookup(title, year, candidates, country=None):
                             break
         if len(found) == 1:
             result = found.pop()
-            _p(f"  ✅ JustWatch : trouvé sur {JUSTWATCH_PROVIDERS.get(result, result)}")
+            _p(tr("log.rn_jw_found", service=JUSTWATCH_PROVIDERS.get(result, result)))
             _jw_cache[key] = result
             return result
         elif len(found) > 1:
-            _p(f"  ⚠️  JustWatch : disponible sur plusieurs services — ambigu")
+            _p(tr("log.rn_jw_ambiguous"))
             _jw_cache[key] = None
             return None
-    _p("  ⚠️  JustWatch : aucun résultat concluant")
+    _p(tr("log.rn_jw_none"))
     _jw_cache[key] = None
     return None
 
@@ -901,7 +902,7 @@ def justwatch_series_year(series_title, country=None):
     if country is None:
         country = JUSTWATCH_COUNTRY
     title_clean = series_title.strip()
-    _p(f"  📅 JustWatch : année de «{title_clean}»...")
+    _p(tr("log.rn_jw_year", title=title_clean))
     query = """
     query Search($searchTitlesFilter: TitleFilter!, $country: Country!, $language: Language!) {
       popularTitles(country: $country, filter: $searchTitlesFilter, first: 5) {
@@ -921,7 +922,7 @@ def justwatch_series_year(series_title, country=None):
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception as e:
-        _p(f"  ⚠️  JustWatch inaccessible : {e}")
+        _p(tr("log.rn_jw_unreachable", error=e))
         return None
     time.sleep(0.4)
     edges = ((data.get("data") or {}).get("popularTitles") or {}).get("edges") or []
@@ -934,9 +935,9 @@ def justwatch_series_year(series_title, country=None):
         node_year  = content.get("originalReleaseYear")
         if title_norm in node_title or node_title in title_norm:
             if node_year:
-                _p(f"  ✅ Année trouvée : {node_year}")
+                _p(tr("log.rn_year_found", year=node_year))
                 return str(node_year)
-    _p(f"  ⚠️  Année non trouvée pour «{title_clean}»")
+    _p(tr("log.rn_year_not_found", title=title_clean))
     return None
 
 
@@ -1276,7 +1277,7 @@ def get_or_fetch_series_year(series_dir, no_justwatch):
             if first_air:
                 new_name = f"{name} ({first_air})"
                 _series_year_cache[name] = (new_name, first_air)
-                _p(f"  ✅ Année trouvée : {first_air} (TMDB)")
+                _p(tr("log.rn_year_found_tmdb", year=first_air))
                 return new_name, first_air
         except Exception:
             pass
@@ -1304,7 +1305,7 @@ def handle_series_folders(filepath, episode_tag, no_justwatch, dry_run=False, di
     if new_series_name:
         new_series_dir = series_dir.parent / new_series_name
         if not new_series_dir.exists():
-            _p(f"  📁 Série      : «{series_dir.name}» → «{new_series_name}»")
+            _p(tr("log.rn_series_rename", old=series_dir.name, new=new_series_name))
             if not dry_run:
                 series_dir.rename(new_series_dir)
                 series_dir = new_series_dir
@@ -1312,7 +1313,7 @@ def handle_series_folders(filepath, episode_tag, no_justwatch, dry_run=False, di
                     current_season_dir = new_series_dir / current_season_dir.name
                 filepath = new_series_dir / filepath.name
         else:
-            _p(f"  ⚠️  Dossier «{new_series_name}» existe déjà — série non renommée")
+            _p(tr("log.rn_series_exists", name=new_series_name))
 
     target_season_dir = series_dir / season_dir_name
     if current_season_dir and current_season_dir.name == season_dir_name:
@@ -1322,18 +1323,18 @@ def handle_series_folders(filepath, episode_tag, no_justwatch, dry_run=False, di
         try:
             target_season_dir.mkdir(parents=True, exist_ok=True)
         except Exception as e:
-            _p(f"  ⚠️  Impossible de créer {target_season_dir} : {e}")
+            _p(tr("log.rn_cannot_create", path=target_season_dir, error=e))
             return filepath
 
     new_filepath = target_season_dir / filepath.name
     if current_season_dir:
-        _p(f"  📂 Saison     : «{current_season_dir.name}» → «{season_dir_name}»")
+        _p(tr("log.rn_season_rename", old=current_season_dir.name, new=season_dir_name))
     else:
-        _p(f"  📂 Saison     : → «{season_dir_name}» (création)")
+        _p(tr("log.rn_season_create", new=season_dir_name))
 
     if not dry_run:
         if not filepath.exists():
-            _p(f"  ⚠️  Fichier introuvable : {filepath.name}")
+            _p(tr("log.rn_file_not_found", file=filepath.name))
             return filepath
         try:
             filepath.rename(new_filepath)
@@ -1342,7 +1343,7 @@ def handle_series_folders(filepath, episode_tag, no_justwatch, dry_run=False, di
                 import shutil
                 shutil.move(str(filepath), str(new_filepath))
             except Exception as e:
-                _p(f"  ⚠️  Déplacement impossible : {e}")
+                _p(tr("log.rn_move_failed", error=e))
                 return filepath
         if current_season_dir and current_season_dir.exists():
             try:
@@ -1352,7 +1353,7 @@ def handle_series_folders(filepath, episode_tag, no_justwatch, dry_run=False, di
         return new_filepath
     else:
         shown_name = display_name or filepath.name
-        _p(f"  🔍 [DRY RUN] Déplacement simulé → {target_season_dir / shown_name}")
+        _p(tr("log.rn_dry_move", dest=target_season_dir / shown_name))
         return filepath
 
 
@@ -1382,23 +1383,23 @@ def process_file(filepath, opts, stats):
                 import shutil
                 shutil.move(str(filepath), str(new_filepath))
             filepath = new_filepath
-            _p(f"\n🔧 Double extension corrigée : {new_filepath.name}")
+            _p(tr("log.rn_double_ext_fixed", file=new_filepath.name))
         elif opts.dry_run:
-            _p(f"\n🔍 [DRY RUN] Double extension : {filepath.name} → {new_filepath.name}")
+            _p(tr("log.rn_dry_double_ext", old=filepath.name, new=new_filepath.name))
 
     _p(f"\n📄 {filepath.name}")
 
     if opts.validate:
         is_valid, err = validate_video_integrity(filepath)
         if not is_valid:
-            _p(f"  ❌ Corrompu : {err}")
+            _p(tr("log.rn_corrupted", error=err))
             stats["corrupted"] += 1
             if opts.output_dir:
                 sort_output_file(filepath, filepath.name, opts, category="corrupted")
             elif opts.corrupted_dir:
                 move_to_corrupted(filepath, opts.corrupted_dir, opts.dry_run)
             return
-        _p("  ✅ Intégrité OK (décodage complet)")
+        _p(tr("log.rn_integrity_ok"))
 
     if is_already_scene_name(filepath.stem) and not opts.force:
         if opts.reprocess:
@@ -1418,13 +1419,13 @@ def process_file(filepath, opts, stats):
                             shutil.move(str(filepath), str(new_path))
                         filepath = new_path
                         stats["renamed"] += 1
-                        _p("  ✅ Converti !")
+                        _p(tr("log.rn_converted"))
                     else:
-                        _p("  ⚠️  Fichier cible existe déjà, ignoré.")
+                        _p(tr("log.rn_target_exists"))
                 else:
-                    _p("  🔍 [DRY RUN] Conversion simulée.")
+                    _p(tr("log.rn_dry_convert"))
             else:
-                _p("  ✅ Déjà en format espaces — ignoré.")
+                _p(tr("log.rn_already_spaces"))
                 stats["already_ok"] += 1
             _, ep_tag_check, _, _, _, _, _ = parse_original_name(filepath.stem)
             if ep_tag_check and re.match(r'S\d{2}E\d+', ep_tag_check):
@@ -1433,7 +1434,7 @@ def process_file(filepath, opts, stats):
             _, ep_tag_check, _, _, _, _, _ = parse_original_name(filepath.stem)
             if ep_tag_check and re.match(r'S\d{2}E\d+', ep_tag_check):
                 handle_series_folders(filepath, ep_tag_check, opts.no_justwatch, dry_run=opts.dry_run)
-            _p("  ✅ Déjà en nomenclature scène — ignoré.")
+            _p(tr("log.rn_already_scene"))
             stats["already_ok"] += 1
         return
 
@@ -1465,7 +1466,7 @@ def process_file(filepath, opts, stats):
                 m_title, m_ep_tag, m_year, m_ep_title, m_edition, m_subtitle, m_team_name = parse_original_name(meta_title)
                 is_junk_title = not title or GENERIC_EPISODE_TITLES.match(title) or re.match(r'^[a-z]?\d{5,}$', title, re.IGNORECASE)
                 if m_title and is_junk_title:
-                    _p(f"  🎬 Titre       : «{m_title}» (métadonnées)")
+                    _p(tr("log.rn_title_meta", title=m_title))
                     title, ep_tag, year = m_title, (m_ep_tag or ep_tag), (m_year or year)
                     ep_title  = ep_title  or m_ep_title
                     edition   = edition   or m_edition
@@ -1496,7 +1497,7 @@ def process_file(filepath, opts, stats):
         meta_clean   = re.sub(r'[^a-z0-9]', '', meta.lower())
         if meta_clean and meta_clean != series_clean and not GENERIC_EPISODE_TITLES.match(meta):
             ep_title = re.sub(r'\s+', ' ', re.sub(r"[^\w\s\-']", ' ', to_ascii(meta, keep_apostrophe=True, keep_accents=True)).strip()).strip()
-            _p(f"  🎬 Épisode     : {ep_title} (métadonnées)")
+            _p(tr("log.rn_episode_meta", title=ep_title))
 
     if ep_tag and not ep_title and not opts.no_justwatch:
         ep_m_re = re.match(r'S(\d{2})E(\d{2,})', ep_tag)
@@ -1506,7 +1507,7 @@ def process_file(filepath, opts, stats):
             e_num = int(ep_m_re.group(2))
             ep_title = tmdb_episode_title(series_name_clean, s_num, e_num, year)
             if ep_title:
-                _p(f"  🎬 Épisode     : {ep_title} (TMDB)")
+                _p(tr("log.rn_episode_tmdb", title=ep_title))
 
     resolution     = mi["resolution"]     or opts.resolution or "1080p"
     video_codec    = mi["video_codec"]    or opts.vcodec     or "H264"
@@ -1516,7 +1517,7 @@ def process_file(filepath, opts, stats):
 
     team = None if opts.force else detect_existing_scene_tag(filepath.stem)
     if team:
-        _p(f"  🏷️  Tag existant : -{team}")
+        _p(tr("log.rn_existing_tag", team=team))
 
     service    = opts.service
     source     = opts.source
@@ -1569,19 +1570,19 @@ def process_file(filepath, opts, stats):
             service = svc_mkv
             source  = src_mkv
 
-    _p(f"  🎬 Résolution  : {resolution}")
-    _p(f"  🎞️  Vidéo       : {video_codec}{' + ' + hdr if hdr else ''}")
+    _p(tr("log.rn_resolution", value=resolution))
+    _p(tr("log.rn_video", value=f"{video_codec}{' + ' + hdr if hdr else ''}"))
     _p(f"  🔊 Audio       : {audio_codec} {audio_channels}")
     if service:
         _p(f"  🌐 Service     : {service}.{source}")
     else:
-        _p("  🌐 Service     : (inconnu — omis)")
+        _p(tr("log.rn_service_unknown"))
 
     lang_tag = detect_audio_language_tag(mi.get("audio_tracks", []), mi.get("sub_tracks", []))
     if lang_tag:
-        _p(f"  🌍 Langue      : {lang_tag}")
+        _p(tr("log.rn_language", value=lang_tag))
     if edition:
-        _p(f"  📦 Édition     : {edition}")
+        _p(tr("log.rn_edition", value=edition))
 
     effective_team = opts.team or team_name
 
@@ -1598,7 +1599,7 @@ def process_file(filepath, opts, stats):
     new_name = new_stem + filepath.suffix.lower()
     new_path = filepath.parent / new_name
 
-    _p(f"  ✏️  Nouveau nom : {new_name}")
+    _p(tr("log.rn_new_name", value=new_name))
 
     if opts.output_dir:
         identified, resolved_year = check_identified(title, year, is_episode)
@@ -1622,22 +1623,22 @@ def process_file(filepath, opts, stats):
                 if encoded_ts:
                     set_file_date(dest, encoded_ts)
         else:
-            _p("  ⚠️  Non identifié (TMDB)")
+            _p(tr("log.rn_unidentified"))
             stats["unidentified"] += 1
         return
 
     if filepath.name == new_name:
-        _p("  ✅ Nom déjà correct.")
+        _p(tr("log.rn_name_ok"))
         if is_episode:
             handle_series_folders(filepath, ep_tag, opts.no_justwatch, dry_run=opts.dry_run, display_name=new_name)
         return
 
     if new_path.exists():
-        _p("  ⚠️  Fichier cible existe déjà, ignoré.")
+        _p(tr("log.rn_target_exists"))
         return
 
     if opts.dry_run:
-        _p("  🔍 [DRY RUN] Pas de renommage.")
+        _p(tr("log.rn_dry_no_rename"))
         if is_episode:
             handle_series_folders(filepath, ep_tag, opts.no_justwatch, dry_run=True, display_name=new_name)
         return
@@ -1645,7 +1646,7 @@ def process_file(filepath, opts, stats):
     try:
         filepath.rename(new_path)
     except PermissionError as e:
-        _p(f"  ❌ Permission refusée : {e}")
+        _p(tr("log.rn_permission_denied", error=e))
         stats["errors"] += 1
         return
     except Exception:
@@ -1653,11 +1654,11 @@ def process_file(filepath, opts, stats):
             import shutil
             shutil.move(str(filepath), str(new_path))
         except Exception as e2:
-            _p(f"  ❌ Impossible de renommer : {e2}")
+            _p(tr("log.rn_rename_failed", error=e2))
             stats["errors"] += 1
             return
 
-    _p("  ✅ Renommé !")
+    _p(tr("log.rn_renamed"))
     stats["renamed"] += 1
 
     encoded_ts = parse_encoded_date(mi.get("encoded_date") or "")
@@ -1702,7 +1703,7 @@ def _worker(path_str, tmdb_api_key, dry_run, recursive, no_justwatch,
     try:
         target = Path(path_str)
         if not target.exists():
-            _rename_log(f"❌ Chemin introuvable : {path_str}")
+            _rename_log(tr("log.rn_path_not_found", path=path_str))
             return
 
         if target.is_file():
@@ -1717,10 +1718,10 @@ def _worker(path_str, tmdb_api_key, dry_run, recursive, no_justwatch,
         if name_filter:
             nf_lower = name_filter.lower()
             video_files = [f for f in video_files if nf_lower in f.stem.lower()]
-            _rename_log(f"🔍 Filtre «{name_filter}» → {len(video_files)} fichier(s) correspondant(s)")
+            _rename_log(tr("log.rn_filter_result", filter=name_filter, count=len(video_files)))
 
         _update(total=len(video_files))
-        _rename_log(f"▶ {len(video_files)} fichier(s) trouvé(s) dans «{path_str}»")
+        _rename_log(tr("log.rn_files_found", count=len(video_files), path=path_str))
 
         for i, filepath in enumerate(video_files):
             process_file(filepath, opts, stats)
@@ -1733,14 +1734,13 @@ def _worker(path_str, tmdb_api_key, dry_run, recursive, no_justwatch,
                 unidentified=stats["unidentified"],
             )
 
-        _rename_log(
-            f"✔ Terminé — {stats['renamed']} renommé(s), "
-            f"{stats['already_ok']} déjà OK, {stats['unidentified']} non identifié(s), "
-            f"{stats['corrupted']} corrompu(s), {stats['errors']} erreur(s)"
-        )
+        _rename_log(tr(
+            "log.rn_done", renamed=stats["renamed"], ok=stats["already_ok"],
+            unidentified=stats["unidentified"], corrupted=stats["corrupted"], errors=stats["errors"],
+        ))
 
     except Exception as e:
-        _rename_log(f"❌ Erreur fatale : {e}")
+        _rename_log(tr("log.rn_fatal", error=e))
         logger.error("[RenameService] Fatal error", exc_info=True)
     finally:
         _update(running=False, done=True)

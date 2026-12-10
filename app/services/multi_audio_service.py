@@ -5,6 +5,7 @@ Fusionne des fichiers MKV en plusieurs langues en un seul fichier multi-audio.
 Utilise ffmpeg + alass. Supporte N langues simultanées.
 """
 
+from app.i18n import tr
 import json
 import logging
 import os
@@ -337,17 +338,17 @@ def _find_pairs(directory: Path, default_lang: str = "en") -> list:
         if len(undetected_files) == 1 and detected_langs and default_lang not in detected_langs:
             # One undetected alongside a detected partner — assign default_lang
             f = undetected_files[0]
-            _log(f"ℹ️ Langue non détectée pour '{f.name}' — assignée '{default_lang}' par défaut")
+            _log(tr("log.ma_lang_default", f_name=f.name, default_lang=default_lang))
             detected.setdefault(key, {})[default_lang] = f
 
         elif len(undetected_files) == 1 and detected_langs and default_lang in detected_langs:
             # default_lang already taken — try French heuristic for the undetected file
             f = undetected_files[0]
             if _looks_french(f.name) and "fr" not in detected_langs:
-                _log(f"ℹ️ Langue non détectée pour '{f.name}' — assignée 'fr' (titre français)")
+                _log(tr("log.ma_lang_fr_title", f_name=f.name))
                 detected.setdefault(key, {})["fr"] = f
             else:
-                _log(f"⚠️ Langue non détectée: {f.name}, ignoré")
+                _log(tr("log.ma_lang_skipped", f_name=f.name))
 
         elif len(undetected_files) == 2 and not detected_langs:
             # Both files undetected — use French heuristic to distinguish FR from default_lang
@@ -355,17 +356,17 @@ def _find_pairs(directory: Path, default_lang: str = "en") -> list:
             f0_fr, f1_fr = _looks_french(f0.name), _looks_french(f1.name)
             if f0_fr ^ f1_fr:
                 fr_file, other_file = (f0, f1) if f0_fr else (f1, f0)
-                _log(f"ℹ️ Langue non détectée pour '{fr_file.name}' — assignée 'fr' (titre français)")
-                _log(f"ℹ️ Langue non détectée pour '{other_file.name}' — assignée '{default_lang}' par défaut")
+                _log(tr("log.ma_lang_fr_title", f_name=fr_file.name))
+                _log(tr("log.ma_lang_default", default_lang=default_lang, f_name=other_file.name))
                 detected.setdefault(key, {})["fr"] = fr_file
                 detected.setdefault(key, {})[default_lang] = other_file
             else:
                 for f in undetected_files:
-                    _log(f"⚠️ Langue non détectée: {f.name}, ignoré")
+                    _log(tr("log.ma_lang_skipped", f_name=f.name))
 
         else:
             for f in undetected_files:
-                _log(f"⚠️ Langue non détectée: {f.name}, ignoré")
+                _log(tr("log.ma_lang_skipped", f_name=f.name))
 
     # Pass 3: build MediaPair objects
     pairs_dict: dict[str, MediaPair] = {}
@@ -374,7 +375,7 @@ def _find_pairs(directory: Path, default_lang: str = "en") -> list:
         for lang, path in lang_map.items():
             info = _get_video_info(path)
             if lang in pair.files:
-                _log(f"⚠️ Doublon langue {lang.upper()} pour '{key}', ignoré: {path.name}")
+                _log(tr("log.ma_lang_duplicate", lang=lang.upper(), key=key, path_name=path.name))
                 continue
             pair.files[lang] = info
         pairs_dict[key] = pair
@@ -385,7 +386,7 @@ def _find_pairs(directory: Path, default_lang: str = "en") -> list:
             complete.append(pair)
         elif pair.files:
             langs = [lang.upper() for lang in pair.files]
-            _log(f"⚠️ '{key}': seulement {langs} trouvé(s), ignoré")
+            _log(tr("log.ma_only_langs", key=key, langs=langs))
     return complete
 
 
@@ -724,23 +725,23 @@ def _analyze_multi_segment_sync(
         # (they're unreliable when intro/outro content differs between files).
         offset_0 = hint_offset_ms / 1000.0
         conf0 = 1.0
-        _log(f"  Offset initial: {offset_0:+.3f}s (fourni manuellement)")
+        _log(tr("log.ma_offset_manual", offset_0=f"{offset_0:+.3f}"))
         # If atempo is also known, skip all xcorr and return a single segment directly.
         if hint_atempo != 0.0:
-            _log(f"  Vitesse: {hint_atempo:.5f}x (fournie manuellement) — xcorr ignoré")
+            _log(tr("log.ma_speed_manual", hint_atempo=f"{hint_atempo:.5f}"))
             drift_pct = abs(hint_atempo - 1.0) * 100
-            _log(f"  1 segment(s) détecté(s):")
-            _log(f"    Seg 1: FR 0→fin | atempo={hint_atempo:.5f}x ({drift_pct:.3f}%)")
+            _log(tr("log.ma_one_segment"))
+            _log(tr("log.ma_seg1", hint_atempo=f"{hint_atempo:.5f}", drift_pct=f"{drift_pct:.3f}"))
             return offset_0, [{"fr_start": 0.0, "fr_end": None, "atempo": hint_atempo}]
     else:
         ref_env0 = _compute_energy_envelope(ref_path, 0, WINDOW_SEC)
         sec_env0 = _compute_energy_envelope(sec_path, 0, WINDOW_SEC + SEARCH_SEC * 2)
         if ref_env0 is None or sec_env0 is None or len(ref_env0) < 50 or len(sec_env0) < 50:
-            _log("  ⚠️ Multi-seg: enveloppe début indisponible")
+            _log(tr("log.ma_multiseg_no_env"))
             return 0.0, []
 
         offset_0, conf0 = _xcorr_envelope(ref_env0, sec_env0, SEARCH_SEC)
-        _log(f"  Offset initial: {offset_0:+.3f}s (conf={conf0:.3f})")
+        _log(tr("log.ma_offset_initial", offset_0=f"{offset_0:+.3f}", conf0=f"{conf0:.3f}"))
 
     # ── Step 2: probes at n_probes equally-spaced points (15%–85%) ───────────
     probe_times = [
@@ -798,13 +799,13 @@ def _analyze_multi_segment_sync(
             if not vad:
                 ref_cv = float(np.std(ref_env) / (np.mean(ref_env) + 1e-8))
                 if ref_cv < 0.12:
-                    _log(f"  Probe @{mins}min{tag}: ignoré (signal uniforme CV={ref_cv:.3f})")
+                    _log(tr("log.ma_probe_flat", mins=mins, tag=tag, ref_cv=f"{ref_cv:.3f}"))
                     continue
             drift, conf = _xcorr_envelope(ref_env, sec_env, DRIFT_SEARCH)
             t_fr = sec_center - drift
             tier_cands.append((t_en, t_fr, conf))
             if conf < min_conf:
-                _log(f"  Probe @{mins}min{tag}: ignoré (conf={conf:.3f} < {min_conf})")
+                _log(tr("log.ma_probe_lowconf", mins=mins, tag=tag, conf=f"{conf:.3f}", min_conf=min_conf))
                 continue
             found.append((t_en, t_fr, conf))
             _log(f"  Probe @{mins}min{tag}: FR src={t_fr:.1f}s drift={drift:+.3f}s conf={conf:.3f}")
@@ -815,8 +816,7 @@ def _analyze_multi_segment_sync(
 
     # Tier 2: speech-band filter — films with atmospheric audio/score
     if len(probes) < max(2, n_probes // 2):
-        _log(f"  Peu de probes valides ({len(probes)}/{n_probes})"
-             f" — relance avec filtre voix (200–3500 Hz)...")
+        _log(tr("log.ma_few_probes_voice", v=len(probes), n_probes=n_probes))
         ref_env0_sb = _compute_energy_envelope(ref_path, 0, WINDOW_SEC,
                                                 af_filter=_SPEECH_BAND_AF)
         sec_env0_sb = _compute_energy_envelope(sec_path, 0, WINDOW_SEC + SEARCH_SEC * 2,
@@ -826,7 +826,7 @@ def _analyze_multi_segment_sync(
             off_sb, conf_sb = _xcorr_envelope(ref_env0_sb, sec_env0_sb, SEARCH_SEC)
             if conf_sb > conf0:
                 offset_0 = off_sb
-                _log(f"  Offset initial [voix]: {offset_0:+.3f}s (conf={conf_sb:.3f})")
+                _log(tr("log.ma_offset_voice", offset_0=f"{offset_0:+.3f}", conf_sb=f"{conf_sb:.3f}"))
         probes_sb, _cands = _run_probes(af=_SPEECH_BAND_AF)
         all_candidates.extend(_cands)
         if probes_sb:
@@ -836,8 +836,7 @@ def _analyze_multi_segment_sync(
     # identical between the original and dub; only dialogue has been replaced.
     _LOW_FREQ_AF = "highpass=f=40,lowpass=f=200,aresample=8000"
     if len(probes) < max(2, n_probes // 2):
-        _log(f"  Peu de probes valides ({len(probes)}/{n_probes})"
-             f" — relance basses fréquences (40–200 Hz)...")
+        _log(tr("log.ma_few_probes_bass", v=len(probes), n_probes=n_probes))
         ref_env0_lf = _compute_energy_envelope(ref_path, 0, WINDOW_SEC,
                                                 af_filter=_LOW_FREQ_AF)
         sec_env0_lf = _compute_energy_envelope(sec_path, 0, WINDOW_SEC + SEARCH_SEC * 2,
@@ -847,7 +846,7 @@ def _analyze_multi_segment_sync(
             off_lf, conf_lf = _xcorr_envelope(ref_env0_lf, sec_env0_lf, SEARCH_SEC)
             if conf_lf > conf0:
                 offset_0 = off_lf
-                _log(f"  Offset initial [basses]: {offset_0:+.3f}s (conf={conf_lf:.3f})")
+                _log(tr("log.ma_offset_bass", offset_0=f"{offset_0:+.3f}", conf_lf=f"{conf_lf:.3f}"))
         probes_lf, _cands = _run_probes(af=_LOW_FREQ_AF)
         all_candidates.extend(_cands)
         if probes_lf:
@@ -858,7 +857,7 @@ def _analyze_multi_segment_sync(
     # Uses ±60 s initial search to handle series with different intro/recap lengths.
     # MIN_CONF lowered to 0.07 — VAD on dubbed content yields weaker but valid peaks.
     if len(probes) < max(2, n_probes // 2):
-        _log(f"  Relance avec signal VAD (contenu doublé, recherche initiale ±60s)...")
+        _log(tr("log.ma_retry_vad"))
         VAD_SEARCH = 60.0
         ref_vad0 = _compute_vad_signal(ref_path, 0, WINDOW_SEC)
         sec_vad0 = _compute_vad_signal(sec_path, 0, WINDOW_SEC + VAD_SEARCH * 2)
@@ -867,7 +866,7 @@ def _analyze_multi_segment_sync(
             off_vad, conf_vad = _xcorr_envelope(ref_vad0, sec_vad0, VAD_SEARCH)
             if conf_vad > conf0:
                 offset_0 = off_vad
-                _log(f"  Offset initial [VAD]: {offset_0:+.3f}s (conf={conf_vad:.3f})")
+                _log(tr("log.ma_offset_vad", offset_0=f"{offset_0:+.3f}", conf_vad=f"{conf_vad:.3f}"))
         probes_vad, _cands = _run_probes(vad=True, min_conf=0.07)
         all_candidates.extend(_cands)
         if probes_vad:
@@ -887,8 +886,7 @@ def _analyze_multi_segment_sync(
             # Sanity: refuse correction that's more than 30 s away from the hint
             if abs(refined - offset_0) <= 30.0:
                 delta = refined - offset_0
-                _log(f"  Offset raffiné (régression {len(probes)} probes): "
-                     f"{refined:+.3f}s (Δ={delta:+.3f}s vs hint, pente={slope_r:.5f})")
+                _log(tr("log.ma_offset_refined", v=len(probes), refined=f"{refined:+.3f}", delta=f"{delta:+.3f}", slope_r=f"{slope_r:.5f}"))
                 offset_0 = refined
 
     # Regression fallback: infer offset_0 from accumulated low-confidence candidates.
@@ -922,13 +920,9 @@ def _analyze_multi_segment_sync(
                         # Hint provided — trust it for offset; only take the slope
                         # (speed estimate) from the regression.  Overwriting offset_0
                         # here would defeat the purpose of the hint.
-                        _log(f"  Régression sur {len(unique_cands)} candidats: "
-                             f"pente={slope:.5f} (conf moy={avg_conf:.3f})"
-                             f" — offset conservé depuis hint ({offset_0:+.3f}s)")
+                        _log(tr("log.ma_reg_keep_hint", v=len(unique_cands), slope=f"{slope:.5f}", avg_conf=f"{avg_conf:.3f}", offset_0=f"{offset_0:+.3f}"))
                     else:
-                        _log(f"  Régression sur {len(unique_cands)} candidats: "
-                             f"pente={slope:.5f}, offset inféré={reg_offset:+.3f}s "
-                             f"(conf moy={avg_conf:.3f})")
+                        _log(tr("log.ma_reg_inferred", v=len(unique_cands), slope=f"{slope:.5f}", reg_offset=f"{reg_offset:+.3f}", avg_conf=f"{avg_conf:.3f}"))
                         offset_0 = reg_offset
 
     # Prune passing probes that deviate too far from the regression line.
@@ -943,9 +937,7 @@ def _analyze_multi_segment_sync(
             if abs(f - expected) <= REG_OUTLIER_SEC:
                 pruned.append((t, f, c))
             else:
-                _log(f"  ⚠️ Probe @{int(t // 60)}min écarté après régression "
-                     f"(t_fr={f:.1f}s vs attendu {expected:.1f}s, "
-                     f"Δ={abs(f - expected):.1f}s > {REG_OUTLIER_SEC:.0f}s)")
+                _log(tr("log.ma_probe_outlier", v=int(t // 60), f=f"{f:.1f}", expected=f"{expected:.1f}", v2=f"{abs(f - expected):.1f}", REG_OUTLIER_SEC=f"{REG_OUTLIER_SEC:.0f}"))
         probes = pruned
 
     if not probes:
@@ -954,18 +946,16 @@ def _analyze_multi_segment_sync(
             # mid-episode so segment boundaries use the regression-derived speed.
             mid_t = ref_duration * 0.5
             mid_f = _reg_slope * (mid_t - offset_0)
-            _log(f"  Probe synthétique (régression): @{int(mid_t // 60)}min"
-                 f" → t_fr={mid_f:.1f}s | atempo≈{_reg_slope:.5f}x")
+            _log(tr("log.ma_probe_synth_reg", v=int(mid_t // 60), mid_f=f"{mid_f:.1f}", reg_slope=f"{_reg_slope:.5f}"))
             probes = [(mid_t, mid_f, 0.0)]
         elif hint_offset_ms != 0.0:
             # Hint provided but no regression data — use file duration ratio as speed
             mid_t = ref_duration * 0.5
             mid_f = speed_ratio * (mid_t - offset_0)
-            _log(f"  Probe synthétique (hint + ratio durées): @{int(mid_t // 60)}min"
-                 f" → t_fr={mid_f:.1f}s | atempo≈{speed_ratio:.5f}x")
+            _log(tr("log.ma_probe_synth_hint", v=int(mid_t // 60), mid_f=f"{mid_f:.1f}", speed_ratio=f"{speed_ratio:.5f}"))
             probes = [(mid_t, mid_f, 0.0)]
         else:
-            _log("  ⚠️ Multi-seg: aucun probe valide (spectre complet, voix, basses, VAD)")
+            _log(tr("log.ma_multiseg_no_probe"))
             return offset_0, []
 
     # ── Step 3: build segments from consecutive boundaries ────────────────────
@@ -995,7 +985,7 @@ def _analyze_multi_segment_sync(
         })
 
     # Log segment summary
-    _log(f"  {len(segments)} segment(s) détecté(s):")
+    _log(tr("log.ma_segments_detected", v=len(segments)))
     for j, seg in enumerate(segments):
         fr_end_str = f"{seg['fr_end']:.0f}s" if seg["fr_end"] is not None else "fin"
         drift_pct  = abs(seg["atempo"] - 1.0) * 100
@@ -1053,7 +1043,7 @@ def _apply_segmented_correction(source_path: Path, segments: list,
     # faster, and avoids multi-channel AAC re-encoding issues during concat.
     first_atempo = segments[0]["atempo"]
     if all(abs(s["atempo"] - first_atempo) < 1e-5 for s in segments):
-        _log(f"  ({lang.upper()}) Vitesse uniforme {first_atempo:.5f}x — passe unique")
+        _log(tr("log.ma_uniform_speed", lang=lang.upper(), first_atempo=f"{first_atempo:.5f}"))
         cmd = ["ffmpeg", "-y"]
         if segments[0]["fr_start"] > 0.01:
             cmd.extend(["-ss", f"{segments[0]['fr_start']:.3f}"])
@@ -1094,7 +1084,7 @@ def _apply_segmented_correction(source_path: Path, segments: list,
                 _log(f"  ❌ Segment {i+1} ffmpeg: {result.stderr[-300:]}")
                 return False
             if not seg_path.exists() or seg_path.stat().st_size < 1000:
-                _log(f"  ❌ Segment {i+1} fichier vide ou absent")
+                _log(tr("log.ma_segment_empty", v=i+1))
                 return False
         except subprocess.TimeoutExpired:
             _log(f"  ❌ Segment {i+1} timeout")
@@ -1268,9 +1258,7 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             ref = best
             ref_lang = best_lang
             forced = False
-            _log(f"  ℹ️ Préférence '{preferred_ref_lang.upper()}' ignorée — "
-                 f"'{ref_lang.upper()}' a une meilleure qualité "
-                 f"({best.quality_score:,} vs {candidate.quality_score:,})")
+            _log(tr("log.ma_pref_ignored", preferred_ref_lang=preferred_ref_lang.upper(), ref_lang=ref_lang.upper(), quality_score=f"{best.quality_score:,}", quality_score2=f"{candidate.quality_score:,}"))
     else:
         ref = best
         ref_lang = best_lang
@@ -1278,17 +1266,17 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
     sec_items = {lang: v for lang, v in pair.files.items() if lang != ref_lang}
 
     _log(f"━━━ {pair.match_key} ({pair.match_type})")
-    suffix = " [forcé]" if forced else " [auto]"
-    _log(f"  Référence ({ref_lang.upper()}){suffix}: {ref.path.name}")
+    suffix = tr("log.ma_forced") if forced else " [auto]"
+    _log(tr("log.ma_reference", ref_lang=ref_lang.upper(), suffix=suffix, path_name=ref.path.name))
     _log(f"  {ref.width}×{ref.height}, "
          f"{ref.video_bitrate // 1000 if ref.video_bitrate else '?'}kbps, "
          f"score {ref.quality_score:,}")
     for lang, vinfo in sec_items.items():
-        _log(f"  Secondaire ({lang.upper()}): {vinfo.path.name}")
-        _log(f"    Δ durée: {abs(ref.duration - vinfo.duration):.1f}s")
+        _log(tr("log.ma_secondary", lang=lang.upper(), path_name=vinfo.path.name))
+        _log(tr("log.ma_duration_delta", v=f"{abs(ref.duration - vinfo.duration):.1f}"))
 
     if dry_run:
-        _log("  [DRY RUN] aucune action")
+        _log(tr("log.ma_dry_none"))
         return True
 
     output_name = ref.path.name
@@ -1308,14 +1296,13 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
         output_name = output_path.stem + " [Multi]" + output_path.suffix
         output_path = output_dir / output_name
     if output_path.exists():
-        _log(f"  ⚠️ Fichier de sortie existe déjà, ignoré: {output_name}")
+        _log(tr("log.ma_output_exists", output_name=output_name))
         return False
 
     if sync_points:
         # ── Mode segmenté : mesures manuelles Audition ────────────────────────
         prev_offset_sec = prev_offset_ms / 1000.0
-        _log(f"  Mode segmenté: {len(sync_points)} point(s) | "
-             f"offset précédent {prev_offset_sec:.3f}s | vitesse précédente {prev_speed:.5f}x")
+        _log(tr("log.ma_segmented_mode", v=len(sync_points), prev_offset_sec=f"{prev_offset_sec:.3f}", prev_speed=f"{prev_speed:.5f}"))
         segments = _compute_segments(sync_points, prev_offset_sec, prev_speed)
         for j, seg in enumerate(segments):
             fr_end_str = f"{seg['fr_end']:.1f}s" if seg["fr_end"] is not None else "fin"
@@ -1328,20 +1315,20 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             for lang, vinfo in sec_items.items():
                 corrected = tmp / f"segmented_{lang}.mka"
                 if not _apply_segmented_correction(vinfo.path, segments, corrected, tmp, lang):
-                    _log(f"  ❌ Échec correction segmentée ({lang.upper()})")
+                    _log(tr("log.ma_seg_fix_failed", lang=lang.upper()))
                     return False
                 secondary_audios_final.append((corrected, lang, vinfo, prev_offset_sec))
 
             tmp_output = tmp / output_name
-            _log("  → Fusion finale (segmentée)...")
+            _log(tr("log.ma_final_mux_seg"))
             if not _mux_multi_audio(ref_video=ref, ref_lang=ref_lang,
                                      secondary_audios=secondary_audios_final,
                                      output_path=tmp_output):
-                _log("  ❌ Échec du muxing")
+                _log(tr("log.ma_mux_failed"))
                 return False
 
             if tmp_output.stat().st_size < ref.file_size * 0.8:
-                _log("  ⚠️ Fichier de sortie semble trop petit")
+                _log(tr("log.ma_output_small"))
 
             shutil.move(str(tmp_output), str(output_path))
             _apply_media_permissions(output_path)
@@ -1351,7 +1338,7 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
         sync_results = []
         for lang, vinfo in sec_items.items():
             delta = abs(ref.duration - vinfo.duration)
-            _log(f"  ({lang.upper()}) Δ durée: {delta:.1f}s — analyse multi-segments...")
+            _log(tr("log.ma_delta_multiseg", lang=lang.upper(), delta=f"{delta:.1f}"))
             offset, segs = _analyze_multi_segment_sync(
                 ref.path, vinfo.path, ref.duration, vinfo.duration,
                 hint_offset_ms=hint_offset_ms,
@@ -1359,13 +1346,12 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             )
             if not segs:
                 # Fallback: single constant-speed correction
-                _log(f"  ({lang.upper()}) Fallback → analyse vitesse constante...")
+                _log(tr("log.ma_fallback_constant", lang=lang.upper()))
                 offset, speed = _analyze_audio_sync(
                     ref.path, vinfo.path, ref.duration, vinfo.duration
                 )
                 drift_pct = abs(speed - 1.0) * 100
-                _log(f"  ({lang.upper()}) Offset: {offset:+.3f}s | Vitesse: {speed:.5f}x"
-                     f"{'  ⚠️ ' + f'{drift_pct:.3f}%' if drift_pct > 0.01 else ''}")
+                _log(tr("log.ma_offset_speed", lang=lang.upper(), offset=f"{offset:+.3f}", speed=f"{speed:.5f}", v='  ⚠️ ' + f'{drift_pct:.3f}%' if drift_pct > 0.01 else ''))
                 segs = [{"fr_start": 0.0, "fr_end": None, "atempo": speed}] if abs(speed - 1.0) > 0.0001 else []
             sync_results.append((lang, vinfo, offset, segs))
 
@@ -1376,22 +1362,22 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                 if segs:
                     corrected = tmp / f"auto_{lang}.mka"
                     if not _apply_segmented_correction(vinfo.path, segs, corrected, tmp, lang):
-                        _log(f"  ❌ Échec correction ({lang.upper()})")
+                        _log(tr("log.ma_fix_failed", lang=lang.upper()))
                         return False
                     secondary_audios_final.append((corrected, lang, vinfo, offset))
                 else:
                     secondary_audios_final.append((vinfo.path, lang, vinfo, offset))
 
             tmp_output = tmp / output_name
-            _log("  → Fusion finale...")
+            _log(tr("log.ma_final_mux"))
             if not _mux_multi_audio(ref_video=ref, ref_lang=ref_lang,
                                      secondary_audios=secondary_audios_final,
                                      output_path=tmp_output):
-                _log("  ❌ Échec du muxing")
+                _log(tr("log.ma_mux_failed"))
                 return False
 
             if tmp_output.stat().st_size < ref.file_size * 0.8:
-                _log("  ⚠️ Fichier de sortie semble trop petit")
+                _log(tr("log.ma_output_small"))
 
             shutil.move(str(tmp_output), str(output_path))
             _apply_media_permissions(output_path)
@@ -1404,9 +1390,9 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             dest = originals_dir / f"{vinfo.path.stem}_dup{vinfo.path.suffix}"
         shutil.move(str(vinfo.path), str(dest))
         _apply_media_permissions(dest)
-        _log(f"  Original déplacé: {vinfo.path.name} → originals/")
+        _log(tr("log.ma_original_moved", path_name=vinfo.path.name))
 
-    _log(f"  ✅ Fusion réussie: {output_name}")
+    _log(tr("log.ma_merge_ok", output_name=output_name))
     return True
 
 
@@ -1419,10 +1405,10 @@ def _manual_pair(file_ref: str, file_sec: str,
     ref_path = Path(file_ref)
     sec_path = Path(file_sec)
     if not ref_path.is_file():
-        _log(f"❌ Fichier référence introuvable: {file_ref}")
+        _log(tr("log.ma_ref_not_found", file_ref=file_ref))
         return None
     if not sec_path.is_file():
-        _log(f"❌ Fichier secondaire introuvable: {file_sec}")
+        _log(tr("log.ma_sec_not_found", file_sec=file_sec))
         return None
     if not lang_ref:
         lang_ref = _detect_language(ref_path.name) or "und"
@@ -1460,7 +1446,7 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
         prod = "DRY RUN" if dry_run else "PRODUCTION"
 
         if mode == "manual":
-            _log(f"Mode: MANUEL | {prod}")
+            _log(tr("log.ma_mode_manual", prod=prod))
             result = _manual_pair(file_ref, file_sec, lang_ref, lang_sec)
             if result is None:
                 return
@@ -1485,7 +1471,7 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
                         _state["failed"] += 1
             except Exception as e:
                 logger.exception("Erreur merge manuel")
-                _log(f"❌ Erreur: {e}")
+                _log(tr("log.ma_error", e=e))
                 with _lock:
                     _state["processed"] += 1
                     _state["failed"] += 1
@@ -1493,15 +1479,13 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
         else:
             dir_path = Path(directory)
             if preferred_ref_lang:
-                ref_label = LANG_NAMES.get(preferred_ref_lang, preferred_ref_lang) + " [forcé]"
+                ref_label = LANG_NAMES.get(preferred_ref_lang, preferred_ref_lang) + tr("log.ma_forced")
             elif tmdb_api_key:
                 ref_label = "TMDB (langue d'origine)"
             else:
                 ref_label = "auto"
-            _log(f"Dossier: {directory}")
-            _log(f"Mode: AUTO | {prod} | "
-                 f"Récursif: {'oui' if recursive else 'non'} | "
-                 f"Référence: {ref_label}")
+            _log(tr("log.ma_folder", directory=directory))
+            _log(tr("log.ma_mode_auto", prod=prod, v=tr('common.yes') if recursive else tr('common.no'), ref_label=ref_label))
 
             dirs_to_process = []
             if recursive:
@@ -1524,9 +1508,9 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
                             found = _tmdb_original_language(title, tmdb_api_key)
                             tmdb_cache[title] = found or ""
                             if found:
-                                _log(f"  TMDB '{title}': langue d'origine '{found}'")
+                                _log(tr("log.ma_tmdb_lang", title=title, found=found))
                             else:
-                                _log(f"  TMDB '{title}': introuvable, fallback 'en'")
+                                _log(tr("log.ma_tmdb_not_found", title=title))
                         eff_ref = tmdb_cache.get(title) or ""
                 dir_fallback = eff_ref or "en"
                 pairs = _find_pairs(d, default_lang=dir_fallback)
@@ -1536,9 +1520,9 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
                 _state["total"] = len(all_pairs)
 
             if not all_pairs:
-                _log("Aucune paire multi-langue trouvée.")
+                _log(tr("log.ma_no_pairs"))
             else:
-                _log(f"{len(all_pairs)} paire(s) trouvée(s)")
+                _log(tr("log.ma_pairs_found", v=len(all_pairs)))
 
             for pair, d, eff_ref in all_pairs:
                 try:
@@ -1556,18 +1540,18 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
                             _state["failed"] += 1
                 except Exception as e:
                     logger.exception("Erreur inattendue pour '%s'", pair.match_key)
-                    _log(f"  ❌ Erreur inattendue: {e}")
+                    _log(tr("log.ma_unexpected", e=e))
                     with _lock:
                         _state["processed"] += 1
                         _state["failed"] += 1
 
             with _lock:
                 s, f = _state["success"], _state["failed"]
-            _log(f"━━━ RÉSUMÉ: {s} réussies, {f} échouées sur {len(all_pairs)} paires")
+            _log(tr("log.ma_summary", s=s, f=f, v=len(all_pairs)))
 
     except Exception as e:
         logger.exception("Erreur fatale multi-audio job")
-        _log(f"❌ Erreur fatale: {e}")
+        _log(tr("log.ma_fatal", e=e))
     finally:
         with _lock:
             _state["running"] = False

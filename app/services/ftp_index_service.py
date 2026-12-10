@@ -9,6 +9,7 @@ from flask import jsonify
 
 from app.config_paths import CACHE_DIR
 from app.services.ftp_service import get_ftp_client, ftp_walk_recursive
+from app.i18n import tr
 
 ftp_index_lock = threading.Lock()
 
@@ -853,7 +854,7 @@ def ensure_ftp_index(caller="inconnu"):
                 "current_root": None, "progress": 0, "total": 0,
                 "files_found": 0, "estimated_total_files": None, "estimated_percent": 0,
                 "comparison_done": 0, "comparison_total": 0, "comparison_percent": 0,
-                "message": f"Démarrage du scan FTP (demandé par {caller})...",
+                "message": tr("msg.ftp_scan_start_by", caller=caller),
             })
 
         try:
@@ -865,7 +866,7 @@ def ensure_ftp_index(caller="inconnu"):
                 ftp_index_status.update({
                     "running": False, "finished": False, "phase": "idle",
                     "current_root": None, "estimated_percent": None,
-                    "comparison_percent": 0, "message": "Erreur index FTP",
+                    "comparison_percent": 0, "message": tr("msg.ftp_index_error_short"),
                 })
             raise
 
@@ -991,7 +992,7 @@ def _build_single_ftp_index(ftp_cfg: dict):
                 "progress": 0, "total": 0, "files_found": 0,
                 "estimated_total_files": None, "estimated_percent": 0,
                 "comparison_done": 0, "comparison_total": 0, "comparison_percent": 0,
-                "finished": False, "message": f"FTP '{ftp_cfg.get('name')}' désactivé",
+                "finished": False, "message": tr("msg.ftp_disabled", name=ftp_cfg.get('name')),
             })
             ftp_index_statuses[ftp_id] = dict(ftp_index_status)
 
@@ -1011,9 +1012,9 @@ def _build_single_ftp_index(ftp_cfg: dict):
     passive  = bool(ftp_cfg.get("passive", True))
 
     if not host:
-        raise ValueError(f"FTP_HOST vide pour '{ftp_cfg.get('name')}'.")
+        raise ValueError(tr("msg.ftp_host_empty_for", name=ftp_cfg.get('name')))
     if not valid_roots:
-        raise ValueError(f"FTP_ROOTS vide pour '{ftp_cfg.get('name')}'.")
+        raise ValueError(tr("msg.ftp_roots_empty_for", name=ftp_cfg.get('name')))
 
     import time as _time
     _scan_start = _time.time()
@@ -1032,7 +1033,7 @@ def _build_single_ftp_index(ftp_cfg: dict):
             "comparison_total": 0,
             "comparison_percent": 0,
             "finished": False,
-            "message": "Construction de l'index FTP...",
+            "message": tr("msg.ftp_index_building"),
             "started_at": _scan_start,
         })
 
@@ -1050,7 +1051,7 @@ def _build_single_ftp_index(ftp_cfg: dict):
                     ftp_index_status.update({
                         "running": False, "finished": False,
                         "phase": "cancelled", "cancel_requested": False,
-                        "message": "Scan FTP annulé.",
+                        "message": tr("msg.ftp_scan_cancelled"),
                     })
                 return {"generated_at": None, "items": [], "cancelled": True}
 
@@ -1112,7 +1113,7 @@ def _build_single_ftp_index(ftp_cfg: dict):
                             ftp_index_status.update({
                                 "running": False, "finished": False,
                                 "phase": "cancelled", "cancel_requested": False,
-                                "message": "Scan FTP annulé.",
+                                "message": tr("msg.ftp_scan_cancelled"),
                             })
                         return {"generated_at": None, "items": [], "cancelled": True}
 
@@ -1220,7 +1221,7 @@ def _build_single_ftp_index(ftp_cfg: dict):
         _final_ok = {
             "running": False, "finished": True, "phase": "ready",
             "current_root": None, "estimated_percent": 100,
-            "comparison_percent": 100, "message": f"FTP '{ftp_cfg.get('name')}' prêt",
+            "comparison_percent": 100, "message": tr("msg.ftp_ready_named", name=ftp_cfg.get('name')),
             "last_scan_duration_s": _scan_duration,
             "last_scan_finished_at": _finished_at,
             "started_at": None, "ftp_id": ftp_id,
@@ -1236,7 +1237,7 @@ def _build_single_ftp_index(ftp_cfg: dict):
         _final_err = {
             "running": False, "finished": False, "phase": "idle",
             "current_root": None, "estimated_percent": None,
-            "comparison_percent": 0, "message": "Erreur index FTP",
+            "comparison_percent": 0, "message": tr("msg.ftp_index_error_short"),
             "ftp_id": ftp_id,
         }
         with ftp_index_lock:

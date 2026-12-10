@@ -17,6 +17,7 @@ adaptation nécessaire côté matching (playlist_service.match_trakt_items).
 import json
 import logging
 import os
+from app.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,7 @@ def load_default_playlist(slug: str) -> tuple:
     safe_slug = os.path.basename(slug)
     path = os.path.join(DEFAULTS_DIR, f"{safe_slug}.json")
     if not os.path.isfile(path):
-        raise ValueError(f"Playlist d'univers inconnue : '{slug}'")
+        raise ValueError(tr("msg.unknown_universe_playlist", slug=slug))
 
     with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)

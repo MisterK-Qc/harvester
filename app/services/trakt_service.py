@@ -9,6 +9,7 @@ Supporte :
 """
 import re
 import logging
+from app.i18n import tr
 
 import requests
 
@@ -42,11 +43,7 @@ def parse_trakt_url(url: str) -> dict:
     """
     m = _URL_RE.search(url)
     if not m:
-        raise ValueError(
-            "URL Trakt non reconnue. "
-            "Formats supportés : trakt.tv/users/X/lists/Y, "
-            "trakt.tv/users/X/watchlist, trakt.tv/movies/trending, etc."
-        )
+        raise ValueError(tr("msg.trakt_url_unrecognized"))
 
     if m.group("media"):
         return {

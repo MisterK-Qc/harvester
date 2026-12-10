@@ -34,6 +34,7 @@ _post_download_hook = None
 # Les identifiants FTP ne sont PAS écrits : ils sont relus depuis la config
 # (via ftp_id) au rechargement.
 from app.config_paths import CONFIG_DIR as _CONFIG_DIR
+from app.i18n import tr
 _QUEUE_STATE_FILE = os.path.join(_CONFIG_DIR, "ftp_queue_state.json")
 _PERSIST_FIELDS = ("job_id", "media_key", "remote_path", "local_path",
                    "filename", "media_type", "ftp_id")
@@ -300,7 +301,7 @@ def _build_local_path(filename, media_type="movie", ftp_id=None, season=None, ep
         ).strip()
 
     if not base_dir:
-        raise ValueError("Dossier de téléchargement FTP non configuré.")
+        raise ValueError(tr("msg.ftp_download_dir_missing"))
 
     if is_show:
         # 🔍 Saison/épisode : on fait confiance à l'appelant s'il les connaît déjà
@@ -347,7 +348,7 @@ def _build_local_path(filename, media_type="movie", ftp_id=None, season=None, ep
     real_base = os.path.realpath(base_dir)
     real_target = os.path.realpath(os.path.join(local_dir, filename))
     if not real_target.startswith(real_base + os.sep):
-        raise ValueError("Chemin de destination hors du dossier de téléchargement.")
+        raise ValueError(tr("msg.dest_outside_download_dir"))
 
     if create_dirs:
         os.makedirs(local_dir, exist_ok=True)
@@ -500,7 +501,7 @@ def cancel_ftp_job(job_id):
     with ftp_download_jobs_lock:
         job_entry = ftp_download_jobs.get(job_id)
         if not job_entry:
-            return {"success": False, "error": "Job introuvable"}
+            return {"success": False, "error": tr("msg.job_not_found")}
 
         status = job_entry["job"].get("status")
 
@@ -518,18 +519,18 @@ def cancel_ftp_job(job_id):
             job_entry["job"]["status"] = "downloading"
             return {
                 "success": False,
-                "error": "Le téléchargement est déjà en cours"
+                "error": tr("msg.download_in_progress")
             }
 
         if status == "downloading":
             return {
                 "success": False,
-                "error": "Impossible de retirer un téléchargement en cours"
+                "error": tr("msg.cannot_remove_running")
             }
 
         return {
             "success": False,
-            "error": f"Impossible d'annuler un job avec le statut '{status}'",
+            "error": tr("msg.cannot_cancel_status", status=status),
         }
 
 def get_download_status(job_id):
@@ -539,7 +540,7 @@ def get_download_status(job_id):
     with ftp_download_jobs_lock:
         job_entry = ftp_download_jobs.get(job_id)
         if not job_entry:
-            return {"success": False, "error": "job introuvable"}
+            return {"success": False, "error": tr("msg.job_not_found")}
 
         job = job_entry.get("job", {})
         queue_position = None
@@ -751,7 +752,7 @@ def start_ftp_queue_worker(app):
 def move_ftp_job_up(job_id):
     with ftp_download_jobs_lock:
         if job_id not in ftp_download_queue:
-            return {"success": False, "error": "Job non trouvé dans la file"}
+            return {"success": False, "error": tr("msg.job_not_in_queue")}
 
         idx = ftp_download_queue.index(job_id)
         if idx == 0:
@@ -774,7 +775,7 @@ def move_ftp_job_up(job_id):
 def move_ftp_job_down(job_id):
     with ftp_download_jobs_lock:
         if job_id not in ftp_download_queue:
-            return {"success": False, "error": "Job non trouvé dans la file"}
+            return {"success": False, "error": tr("msg.job_not_in_queue")}
 
         idx = ftp_download_queue.index(job_id)
         if idx >= len(ftp_download_queue) - 1:
@@ -791,7 +792,7 @@ def move_ftp_job_down(job_id):
 def promote_ftp_job(job_id):
     with ftp_download_jobs_lock:
         if job_id not in ftp_download_queue:
-            return {"success": False, "error": "Job non trouvé dans la file"}
+            return {"success": False, "error": tr("msg.job_not_in_queue")}
 
         ftp_download_queue.remove(job_id)
         ftp_download_queue.insert(0, job_id)

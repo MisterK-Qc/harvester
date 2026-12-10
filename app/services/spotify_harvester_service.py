@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.config_paths import LOG_DIR, SPOTIFY_ARCHIVE_FILE
+from app.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -139,10 +140,10 @@ def _run_playlist(playlist: dict, output_dir, audio_format, bitrate, threads,
         "***" if cmd[i - 1] == "--client-secret" else tok
         for i, tok in enumerate(cmd)
     ]
-    _log(f"Playlist '{display_name}' — commande : {' '.join(safe_cmd)}")
+    _log(tr("msg.log_sp_command", name=display_name, cmd=' '.join(safe_cmd)))
 
     if dry_run:
-        _log(f"[DRY-RUN] '{display_name}' — aucune exécution réelle.")
+        _log(tr("msg.log_sp_dryrun", name=display_name))
         return {"name": display_name, "url": playlist["url"], "success": True, "duration_s": 0.0, "error": None, "attempts": 1}
 
     start = time.monotonic()
@@ -179,27 +180,27 @@ def _run_playlist(playlist: dict, output_dir, audio_format, bitrate, threads,
                 raise subprocess.TimeoutExpired(cmd, SUBPROCESS_TIMEOUT_S)
 
             if returncode == 0:
-                _log(f"Playlist '{display_name}' terminée avec succès (essai {attempt}, {duration:.1f}s).")
+                _log(tr("msg.log_sp_success", name=display_name, attempt=attempt, duration=f'{duration:.1f}'))
                 return {"name": display_name, "url": playlist["url"], "success": True, "duration_s": duration, "error": None, "attempts": attempt}
 
             last_error = "\n".join(output_lines[-20:])
-            _log(f"Playlist '{display_name}' — échec essai {attempt}/{max_retries + 1} (code {returncode}).")
+            _log(tr("msg.log_sp_attempt_failed", name=display_name, attempt=attempt, total=max_retries + 1, code=returncode))
 
         except subprocess.TimeoutExpired:
             if proc is not None:
                 proc.kill()
-            last_error = f"Timeout après {SUBPROCESS_TIMEOUT_S}s (processus bloqué, ex: OAuth --user-auth en attente)"
-            _log(f"Playlist '{display_name}' — {last_error}")
+            last_error = tr("msg.sp_timeout", seconds=SUBPROCESS_TIMEOUT_S)
+            _log(tr("msg.log_sp_error", name=display_name, error=last_error))
 
         except Exception as exc:
             last_error = str(exc)
-            _log(f"Playlist '{display_name}' — exception essai {attempt}/{max_retries + 1} : {last_error}")
+            _log(tr("msg.log_sp_exception", name=display_name, attempt=attempt, total=max_retries + 1, error=last_error))
 
         if attempt <= max_retries:
             time.sleep(5 * attempt)  # backoff progressif
 
     duration = time.monotonic() - start
-    _log(f"Playlist '{display_name}' — échec définitif après {attempt} essai(s).")
+    _log(tr("msg.log_sp_final_fail", name=display_name, attempt=attempt))
     return {"name": display_name, "url": playlist["url"], "success": False, "duration_s": duration, "error": last_error, "attempts": attempt}
 
 
@@ -240,7 +241,7 @@ def _write_report(results: list[dict]):
     try:
         with open(report_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
-        _log(f"Rapport écrit : {report_path.name} ({payload['resume']['reussies']}/{payload['resume']['total']} réussies)")
+        _log(tr("msg.log_sp_report", file=report_path.name, ok=payload['resume']['reussies'], total=payload['resume']['total']))
     except Exception:
         logger.exception("[SPOTIFY] Erreur écriture rapport")
 
@@ -256,7 +257,7 @@ def _worker(playlists, output_dir, audio_format, bitrate, threads,
 
     try:
         if not check_spotdl_available():
-            _log("❌ 'spotdl' introuvable dans le PATH — installe-le dans l'image Docker (pip install spotdl).")
+            _log(tr("msg.log_sp_missing"))
             _update(running=False, done=True)
             return
 
@@ -282,7 +283,7 @@ def _worker(playlists, output_dir, audio_format, bitrate, threads,
 
     except Exception:
         logger.exception("[SPOTIFY] Erreur job harvester")
-        _log("❌ Erreur inattendue — voir les logs de l'application.")
+        _log(tr("msg.log_unexpected_error"))
     finally:
         _update(running=False, done=True)
 

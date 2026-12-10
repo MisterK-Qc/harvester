@@ -14,6 +14,7 @@ import re
 from plexapi.myplex import MyPlexAccount
 
 from .plex_service import normalize_name, connect_to_server
+from app.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +30,10 @@ def _get_local_server(plex_token: str):
         None,
     )
     if not local:
-        raise RuntimeError("Serveur Plex local (owned=True) introuvable")
+        raise RuntimeError(tr("msg.local_server_not_found"))
     server = connect_to_server(local, plex_token)
     if not server:
-        raise RuntimeError(f"Impossible de se connecter à '{local.name}'")
+        raise RuntimeError(tr("msg.cannot_connect_to", name=local.name))
     return server
 
 

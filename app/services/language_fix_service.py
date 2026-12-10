@@ -12,6 +12,7 @@ import re
 
 from . import mkvtoolnix_service as mkv
 from .config_service import load_config
+from app.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -88,16 +89,16 @@ def probe_item(plex, rating_key: int, mkvmerge_path: str):
             error = None
             tracks = []
             if not exists:
-                error = f"Fichier introuvable sur le conteneur Harvester : {file_path}"
+                error = tr("msg.file_not_on_container", path=file_path)
                 if file_path != plex_path:
-                    error += f" (chemin Plex original : {plex_path})"
-                error += " — vérifie PLEX_PATH_FROM / PLEX_PATH_TO dans Config."
+                    error += tr("msg.original_plex_path", path=plex_path)
+                error += tr("msg.check_path_mapping")
             elif is_mkv:
                 tracks = mkv.extract_languages(file_path, mkvmerge_path)
                 if len(tracks) == 1 and tracks[0].get("lang_code") == "erreur":
                     # Sentinelle extract_languages() : mkvmerge n'a pas pu lire le
                     # fichier (corrompu ?) — ce n'est pas une vraie piste éditable.
-                    error = f"MKVToolNix n'a pas pu analyser ce fichier : {file_path}"
+                    error = tr("msg.mkv_cannot_analyze", path=file_path)
                     tracks = []
 
             parts_out.append({
@@ -124,25 +125,25 @@ def apply_fix(plex, rating_key: int, part_index: int, edits: list,
     item = plex.fetchItem(rating_key)
     flat_parts = [part for media in item.media for part in media.parts]
     if part_index < 0 or part_index >= len(flat_parts):
-        raise ValueError("Fichier introuvable pour cet item")
+        raise ValueError(tr("msg.item_file_not_found"))
 
     plex_path = flat_parts[part_index].file or ""
     file_path = _resolve_path(plex_path)
 
     if not os.path.isfile(file_path):
-        msg = f"Fichier introuvable sur le conteneur Harvester : {file_path}"
+        msg = tr("msg.file_not_on_container", path=file_path)
         if file_path != plex_path:
-            msg += f" (chemin Plex original : {plex_path})"
-        msg += " — vérifie PLEX_PATH_FROM / PLEX_PATH_TO dans Config."
+            msg += tr("msg.original_plex_path", path=plex_path)
+        msg += tr("msg.check_path_mapping")
         raise ValueError(msg)
 
     if not file_path.lower().endswith(mkv.MATROSKA_EXTS):
-        raise ValueError("La correction de langue n'est possible que sur des fichiers Matroska (.mkv ou .webm)")
+        raise ValueError(tr("msg.lf_matroska_only"))
 
     for edit in edits:
         # Code de langue IETF (ex. fr, fr-CA, en-US) : rien d'autre ne doit atteindre mkvpropedit
         if not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}", str(edit.get("lang") or "")):
-            raise ValueError(f"Code de langue invalide : {str(edit.get('lang'))[:40]}")
+            raise ValueError(tr("msg.invalid_lang_code", code=str(edit.get('lang'))[:40]))
         mkv.set_audio_track_language(
             file_path, mkvpropedit_path,
             track_index=int(edit["track_index"]),

@@ -9,6 +9,7 @@ import threading as _threading
 from typing import Optional, Tuple, List, Dict
 from flask import current_app
 from app.config_paths import MKV_LANGUAGES_FILE as _MKV_LANGUAGES_FILE
+from app.i18n import tr
 
 _lang_lock = _threading.Lock()
 _BASE_LANGUAGES = ["fr", "fr-CA", "en", "en-US", "es", "pt", "pt-BR", "de", "it", "ja", "ko", "zh", "und"]
@@ -464,7 +465,7 @@ def set_audio_track_language(file_path: str, mkvpropedit_path: str,
     safe_path = to_win32_safe_path(file_path)
     cmd = build_audio_language_edit_cmd(mkvpropedit_path, safe_path, track_index, new_lang)
     if not cmd:
-        raise ValueError("Langue vide")
+        raise ValueError(tr("msg.lang_empty"))
     result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=60)
     if result.returncode != 0:
         detail = (result.stdout or "").strip() or (result.stderr or "").strip() or "pas de détail"
@@ -882,7 +883,7 @@ def run_command_cancelable(cmd, job_id, active_processes, cancel_flags, progress
                     proc.terminate()
                 except Exception:
                     pass
-                raise MKVCancelledError("Traitement annulé")
+                raise MKVCancelledError(tr("msg.processing_cancelled"))
 
             if proc.poll() is not None:
                 break
