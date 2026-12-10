@@ -26,6 +26,85 @@ _daily_counter_lock = threading.Lock()
 # Hook post-téléchargement (enregistré par mkv_routes au démarrage)
 _post_download_hook = None
 
+# ── Persistance de la file ────────────────────────────────────────────────
+# La file vivait uniquement en mémoire : un redémarrage (mise à jour, panne)
+# la vidait. On sauvegarde les jobs en attente / en cours dans un JSON du
+# dossier de config ; ils sont remis en file au démarrage et le worker
+# respecte toujours la plage horaire (_should_process_now).
+# Les identifiants FTP ne sont PAS écrits : ils sont relus depuis la config
+# (via ftp_id) au rechargement.
+from app.config_paths import CONFIG_DIR as _CONFIG_DIR
+_QUEUE_STATE_FILE = os.path.join(_CONFIG_DIR, "ftp_queue_state.json")
+_PERSIST_FIELDS = ("job_id", "media_key", "remote_path", "local_path",
+                   "filename", "media_type", "ftp_id")
+
+
+def _persist_queue_locked():
+    """Écrit la file (job en cours d'abord, puis l'ordre de la file).
+    Doit être appelé sous ftp_download_jobs_lock."""
+    import json
+    pending = []
+    # Le job en cours (pas dans la deque, déjà dépilé) passe en tête : il
+    # sera repris depuis le début après un redémarrage.
+    for jid, entry in ftp_download_jobs.items():
+        if entry.get("job", {}).get("status") == "downloading":
+            pending.append(jid)
+    pending += [jid for jid in ftp_download_queue if jid not in pending]
+
+    data = []
+    for jid in pending:
+        job = ftp_download_jobs.get(jid, {}).get("job")
+        if job and job.get("status") in ("queued", "downloading"):
+            data.append({k: job.get(k) for k in _PERSIST_FIELDS})
+    try:
+        tmp = _QUEUE_STATE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "jobs": data}, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, _QUEUE_STATE_FILE)
+    except Exception as e:  # ne jamais casser la file pour un souci d'écriture
+        logging.getLogger(__name__).warning("[FTP QUEUE] persistance impossible : %s", e)
+
+
+def _restore_queue():
+    """Recharge la file sauvegardée. Appelé au démarrage, sous app_context."""
+    import json
+    log = logging.getLogger(__name__)
+    if not os.path.exists(_QUEUE_STATE_FILE):
+        return 0
+    try:
+        with open(_QUEUE_STATE_FILE, encoding="utf-8") as f:
+            saved = (json.load(f) or {}).get("jobs") or []
+    except Exception as e:
+        log.warning("[FTP QUEUE] état illisible (%s), ignoré : %s", _QUEUE_STATE_FILE, e)
+        return 0
+
+    restored = 0
+    with ftp_download_jobs_lock:
+        for s in saved:
+            jid = s.get("job_id") or uuid.uuid4().hex
+            if not s.get("remote_path") or not s.get("local_path") or jid in ftp_download_jobs:
+                continue
+            try:
+                ftp_cfg = _get_ftp_config(ftp_id=s.get("ftp_id"))
+            except Exception as e:
+                log.warning("[FTP QUEUE] config FTP introuvable pour %s : %s", s.get("filename"), e)
+                continue
+            ftp_download_jobs[jid] = {
+                "success": True,
+                "finished_at": None,
+                "job": {**{k: s.get(k) for k in _PERSIST_FIELDS},
+                        "job_id": jid,
+                        "media_key": s.get("media_key") or s.get("remote_path"),
+                        "status": "queued", "percent": 0, "error": None,
+                        **ftp_cfg},
+            }
+            ftp_download_queue.append(jid)
+            restored += 1
+        _persist_queue_locked()
+    if restored:
+        log.info("[FTP QUEUE] %d téléchargement(s) remis en file après redémarrage", restored)
+    return restored
+
 
 def register_post_download_hook(fn):
     """
@@ -359,6 +438,7 @@ def create_ftp_download_job(remote_path, filename=None, media_type="movie", medi
 
         ftp_download_queue.append(job_id)
         queue_position = len(ftp_download_queue)
+        _persist_queue_locked()
 
     logging.getLogger(__name__).debug(f"[FTP QUEUE] appended job_id={job_id} queue={ftp_download_queue}")
     return job_id, queue_position
@@ -431,6 +511,7 @@ def cancel_ftp_job(job_id):
                 job_entry["job"]["percent"] = 0
                 job_entry["job"]["error"] = None
                 job_entry["finished_at"] = time.time()
+                _persist_queue_locked()
                 return {"success": True, "status": "cancelled"}
 
             # Le job n'est plus dans la file: il est probablement déjà pris par le worker
@@ -529,6 +610,7 @@ def _run_ftp_download_job(job_id):
 
         job["status"] = "downloading"
         job["percent"] = 0
+        _persist_queue_locked()
 
     logging.getLogger(__name__).debug(f"[FTP RUN] connecting host={host}:{port} remote={remote_path} local={local_path}")
 
@@ -569,6 +651,7 @@ def _run_ftp_download_job(job_id):
                 job_entry["job"]["percent"] = 100
                 job_entry["job"]["error"] = None
                 job_entry["finished_at"] = time.time()
+            _persist_queue_locked()
 
         # Hook post-téléchargement (ex: auto-remux MKV)
         if _post_download_hook:
@@ -593,6 +676,7 @@ def _run_ftp_download_job(job_id):
                 job_entry["job"]["status"] = "error"
                 job_entry["job"]["error"] = str(e)
                 job_entry["finished_at"] = time.time()
+            _persist_queue_locked()
 
     finally:
         if ftp:
@@ -651,6 +735,15 @@ def start_ftp_queue_worker(app):
         if ftp_worker_started:
             return
 
+    # Hors du verrou : _restore_queue le prend lui-même
+    try:
+        _restore_queue()
+    except Exception as e:
+        logging.getLogger(__name__).error("[FTP QUEUE] restauration échouée : %s", e)
+
+    with ftp_download_jobs_lock:
+        if ftp_worker_started:
+            return
         thread = threading.Thread(target=_ftp_queue_worker, args=(app,), daemon=True)
         thread.start()
         ftp_worker_started = True
@@ -670,6 +763,7 @@ def move_ftp_job_up(job_id):
         )
 
         new_index = ftp_download_queue.index(job_id)
+        _persist_queue_locked()
 
         return {
             "success": True,
@@ -691,6 +785,7 @@ def move_ftp_job_down(job_id):
             ftp_download_queue[idx],
         )
 
+        _persist_queue_locked()
         return {"success": True, "status": "moved_down", "queue_position": idx + 2}     
 
 def promote_ftp_job(job_id):
@@ -700,5 +795,6 @@ def promote_ftp_job(job_id):
 
         ftp_download_queue.remove(job_id)
         ftp_download_queue.insert(0, job_id)
+        _persist_queue_locked()
 
         return {"success": True, "status": "promoted", "queue_position": 1}           
