@@ -1,7 +1,12 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>Harvester</Name>
-  <Repository>misterkqc/harvester:beta</Repository>
+  <Repository>misterkqc/harvester:latest</Repository>
+  <DefaultTagDescription>Stable release (recommended).</DefaultTagDescription>
+  <Branch>
+    <Tag>beta</Tag>
+    <TagDescription>Beta builds: newest features before they reach the stable release. May contain bugs.</TagDescription>
+  </Branch>
   <Registry>https://hub.docker.com/r/misterkqc/harvester</Registry>
   <Network>bridge</Network>
   <Shell>bash</Shell>
