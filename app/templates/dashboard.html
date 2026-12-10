@@ -10,6 +10,28 @@
 .filter-indicator { font-size:.8rem; color:var(--muted); margin:-.3rem 0 .5rem; min-height:1em; }
 </style>
 <script>
+  const _t = {
+    loading_plex:   {{ t("dashboard.progress_loading_plex") | tojson }},
+    ftp_scan:       {{ t("dashboard.progress_ftp_scan") | tojson }},
+    files:          {{ t("dashboard.progress_files") | tojson }},
+    ftp_analysis:   {{ t("dashboard.progress_ftp_analysis") | tojson }},
+    comparing:      {{ t("dashboard.progress_comparing") | tojson }},
+    init:           {{ t("dashboard.progress_init") | tojson }},
+    cancelling:     {{ t("dashboard.cancelling") | tojson }},
+    cancel:         {{ t("dashboard.ftp_cancel") | tojson }},
+    downloaded:     {{ t("dashboard.ftp_downloaded") | tojson }},
+    remove_pos:     {{ t("dashboard.ftp_remove_pos") | tojson }},
+    downloading:    {{ t("dashboard.ftp_downloading_pct") | tojson }},
+    removing:       {{ t("dashboard.ftp_removing") | tojson }},
+    batch_dl:       {{ t("dashboard.ftp_batch_downloading") | tojson }},
+    batch_queued:   {{ t("dashboard.ftp_batch_queued") | tojson }},
+    batch_done_err: {{ t("dashboard.ftp_batch_done_errors") | tojson }},
+    batch_done:     {{ t("dashboard.ftp_batch_done") | tojson }},
+    ignore_confirm: {{ t("dashboard.ignore_confirm") | tojson }},
+    ignored:        {{ t("dashboard.ignored") | tojson }},
+    ignore:         {{ t("dashboard.btn_ignore") | tojson }},
+    calc_restart:   {{ t("dashboard.calc_restarting") | tojson }},
+  };
   function toggleEpisodes(id, event){
     if (event) {
       const clickedButton = event.target.closest("button, a");
@@ -116,7 +138,7 @@
           const scope = box.dataset.scope;
           const isActive = q !== '' || (res && res !== '') || (resModeSelect && resModeSelect.value !== 'none');
           const fi = document.getElementById(`fi-${scope}-${libId}`);
-          if (fi) fi.textContent = isActive ? `${visible} résultat${visible !== 1 ? 's' : ''} sur ${totalRows}` : '';
+          if (fi) fi.textContent = isActive ? i18nFmt(I18N.results_count, { visible, total: totalRows }) : '';
           box._visibleCount = visible;
           box._isFiltered = isActive;
           updateTabCount(libId);
@@ -211,23 +233,23 @@
         let percent = 0, label = "";
         if (data.phase === "loading_sections") {
           percent = data.comparison_percent ?? 0;
-          label = `Chargement Plex: ${percent}% (${data.comparison_done || 0} / ${data.comparison_total || 0} bibliothèques)`;
+          label = i18nFmt(_t.loading_plex, { percent, done: data.comparison_done || 0, total: data.comparison_total || 0 });
           if (data.message && data.message !== "Chargement des bibliothèques Plex...") label += ` — ${data.message}`;
         } else if (data.phase === "scanning") {
           percent = data.estimated_percent ?? 0;
           const found = data.files_found || 0;
           const total = data.estimated_total_files;
-          label = `FTP scan: ${percent}%`;
-          if (total) label += ` (${found} / ~${total})`; else label += ` - ${found} fichiers`;
+          label = i18nFmt(_t.ftp_scan, { percent });
+          if (total) label += ` (${found} / ~${total})`; else label += ' - ' + i18nFmt(_t.files, { count: found });
           if (data.current_root) label += ` | ${data.current_root}`;
         } else if (data.phase === "comparing") {
           percent = data.comparison_percent ?? 0;
-          label = `Analyse FTP: ${percent}%`;
+          label = i18nFmt(_t.ftp_analysis, { percent });
         } else if (data.phase === "comparing_dashboard") {
           percent = data.comparison_percent ?? 0;
-          label = `Comparaison: ${percent}% (${data.comparison_done || 0} / ${data.comparison_total || 0})`;
+          label = i18nFmt(_t.comparing, { percent, done: data.comparison_done || 0, total: data.comparison_total || 0 });
         } else if (data.phase === "starting") {
-          percent = 0; label = data.message || "Initialisation...";
+          percent = 0; label = data.message || _t.init;
         } else {
           percent = data.estimated_percent ?? 0; label = `FTP: ${percent}%`;
         }
@@ -240,11 +262,11 @@
 
   async function cancelScan() {
     const btn = document.getElementById("ftp-cancel-btn");
-    if (btn) { btn.disabled = true; btn.textContent = "Annulation..."; }
+    if (btn) { btn.disabled = true; btn.textContent = _t.cancelling; }
     try {
       await fetch("/ftp/cancel_scan", { method: "POST" });
     } catch(e) { console.error(e); }
-    if (btn) { btn.disabled = false; btn.textContent = "Annuler"; }
+    if (btn) { btn.disabled = false; btn.textContent = _t.cancel; }
   }
 
   _pollFtpStatus();
@@ -260,7 +282,7 @@ function resetFtpButton(button) {
 }
 function markDoneFtpButton(button) {
   button.dataset.status = "done";
-  button.textContent = "Téléchargé";
+  button.textContent = _t.downloaded;
   button.disabled = true;
   button.classList.remove("is-queued", "is-downloading");
 }
@@ -281,12 +303,12 @@ async function refreshFtpButtonStatus(button) {
     if (status === "idle" || status === "cancelled" || status === "error") { resetFtpButton(button); return; }
     if (status === "queued") {
       const pos = data.queue_position;
-      if (pos) { button.textContent = `Retirer (#${pos})`; button.disabled = false; }
-      else { button.textContent = "Préparation..."; button.disabled = true; }
+      if (pos) { button.textContent = i18nFmt(_t.remove_pos, { pos }); button.disabled = false; }
+      else { button.textContent = I18N.preparing; button.disabled = true; }
       button.classList.add("is-queued"); button.classList.remove("is-downloading"); return;
     }
     if (status === "downloading") {
-      button.textContent = `Téléchargement... (${data.progress || 0}%)`;
+      button.textContent = i18nFmt(_t.downloading, { percent: data.progress || 0 });
       button.disabled = true; button.classList.add("is-downloading"); button.classList.remove("is-queued"); return;
     }
     if (status === "done") { markDoneFtpButton(button); return; }
@@ -294,7 +316,7 @@ async function refreshFtpButtonStatus(button) {
   } catch (err) { console.error(err); }
 }
 async function queueFtpDownload(button) {
-  button.disabled = true; button.textContent = "Ajout à la file...";
+  button.disabled = true; button.textContent = I18N.queueing;
   try {
     const response = await fetch("/ftp/queue_download", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -311,7 +333,7 @@ async function queueFtpDownload(button) {
     if (!data.success) { resetFtpButton(button); return; }
     button.dataset.jobId = data.job_id || "";
     button.dataset.status = "queued";
-    button.textContent = "Préparation..."; button.disabled = true;
+    button.textContent = I18N.preparing; button.disabled = true;
     button.classList.add("is-queued"); button.classList.remove("is-downloading");
     await refreshFtpButtonStatus(button);
   } catch (err) { console.error(err); resetFtpButton(button); }
@@ -319,7 +341,7 @@ async function queueFtpDownload(button) {
 async function cancelFtpDownload(button) {
   const jobId = button.dataset.jobId;
   if (!jobId) return;
-  button.disabled = true; button.textContent = "Retrait...";
+  button.disabled = true; button.textContent = _t.removing;
   try {
     const response = await fetch("/ftp/cancel_download", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -344,7 +366,7 @@ async function queueFtpDownloadBatch(button) {
   let episodes = [];
   try { episodes = JSON.parse(button.dataset.episodes || "[]"); } catch (e) {}
   if (!episodes.length) return;
-  button.disabled = true; button.textContent = "Ajout à la file...";
+  button.disabled = true; button.textContent = I18N.queueing;
   try {
     const response = await fetch("/ftp/queue_download_batch", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -382,14 +404,14 @@ async function refreshFtpBatchButtonStatus(button) {
     button.disabled = false;
     if (downloading > 0) {
       button.dataset.status = "downloading";
-      button.textContent = `Téléchargement... ${done}/${total} (${curPct}%)`;
+      button.textContent = i18nFmt(_t.batch_dl, { done, total, percent: curPct });
       button.disabled = true;
       button.classList.add("is-downloading"); button.classList.remove("is-queued");
       return;
     }
     if (queued > 0) {
       button.dataset.status = "queued";
-      button.textContent = `En file (${done}/${total})`;
+      button.textContent = i18nFmt(_t.batch_queued, { done, total });
       button.classList.add("is-queued"); button.classList.remove("is-downloading");
       return;
     }
@@ -397,7 +419,7 @@ async function refreshFtpBatchButtonStatus(button) {
     if (done === 0 && error === 0) { resetFtpBatchButton(button); return; }
     button.dataset.status = "done";
     button.disabled = true;
-    button.textContent = error > 0 ? `Terminé (${done}/${total}, ${error} erreur(s))` : `Téléchargé (${done}/${total})`;
+    button.textContent = error > 0 ? i18nFmt(_t.batch_done_err, { done, total, errors: error }) : i18nFmt(_t.batch_done, { done, total });
     button.classList.remove("is-queued", "is-downloading");
   } catch (err) { console.error(err); }
 }
@@ -405,7 +427,7 @@ async function cancelFtpDownloadBatch(button) {
   let jobIds = [];
   try { jobIds = JSON.parse(button.dataset.jobIds || "[]"); } catch (e) {}
   if (!jobIds.length) return;
-  button.disabled = true; button.textContent = "Retrait...";
+  button.disabled = true; button.textContent = _t.removing;
   try {
     await fetch("/ftp/cancel_download_batch", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -443,22 +465,22 @@ function moveDown(jobId) {
   fetch('/ftp/move_down', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job_id: jobId }) }).then(() => refreshQueue());
 }
 async function ignoreItem(title, type, btn) {
-  if (!confirm(`Ignorer "${title}" dans les comparatifs futurs ?`)) return;
+  if (!confirm(i18nFmt(_t.ignore_confirm, { title }))) return;
   btn.disabled = true; btn.textContent = "...";
   try {
     const resp = await fetch('/ftp/ignore/add', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, type, reason: 'masqué depuis dashboard' })
+      body: JSON.stringify({ title, type, reason: {{ t("dashboard.ignore_reason") | tojson }} })
     });
     const data = await resp.json();
     if (data.ok) {
       const row = btn.closest('tr');
       if (row) { row.style.opacity = '0.4'; row.style.pointerEvents = 'none'; }
-      btn.textContent = "Ignoré";
+      btn.textContent = _t.ignored;
     } else {
-      btn.disabled = false; btn.textContent = "Ignorer";
+      btn.disabled = false; btn.textContent = _t.ignore;
     }
-  } catch(e) { console.error(e); btn.disabled = false; btn.textContent = "Ignorer"; }
+  } catch(e) { console.error(e); btn.disabled = false; btn.textContent = _t.ignore; }
 }
 </script>
 <script>
@@ -510,12 +532,12 @@ async function ignoreItem(title, type, btn) {
       if (d.status === 'done') { location.reload(); return; }
       if (d.status === 'dead') {
         // Worker tué par Gunicorn (max-requests) pendant le calcul → relancer
-        msg.textContent = '♻️ Calcul interrompu, redémarrage...';
+        msg.textContent = _t.calc_restart;
         setTimeout(() => location.reload(), 1500);
         return;
       }
       if (d.status === 'error') {
-        msg.textContent = '❌ ' + (d.message || 'Erreur inconnue');
+        msg.textContent = '❌ ' + (d.message || I18N.unknown_error);
         pct.textContent = '';
         return; // stop polling on error
       }
@@ -602,12 +624,12 @@ async function ignoreItem(title, type, btn) {
               {% if lib.type == 'artist' or item.type == 'artist' %}
                 <tr onclick="toggleEpisodes('missing-albums-{{ lib.title|b64encode }}-{{ loop.index }}', event)">
                   <td>{{ item.title | underscore_to_dash }}</td>
-                  <td><span class="muted">{{ (item.albums or [])|length }} album(s)</span></td>
+                  <td><span class="muted">{{ t('dashboard.albums_count', count=(item.albums or [])|length) }}</span></td>
                 </tr>
                 <tr id="missing-albums-{{ lib.title|b64encode }}-{{ loop.index }}" class="episode-details" style="display:none;">
                   <td colspan="2">
                     <table class="episode-table">
-                      <thead><tr><th>Album</th><th>Année</th><th>Codec</th><th>Bitrate</th></tr></thead>
+                      <thead><tr><th>{{ t("dashboard.th_album") }}</th><th>{{ t("dashboard.th_year") }}</th><th>{{ t("dashboard.th_codec") }}</th><th>{{ t("dashboard.th_bitrate") }}</th></tr></thead>
                       <tbody>
                         {% for album in item.albums or [] %}
                           <tr>
@@ -624,7 +646,7 @@ async function ignoreItem(title, type, btn) {
                 <tr>
                   <td>
                     {{ item.title }}
-                    {% if item.episode_count is defined %}<br><span class="muted">{{ item.episode_count }} épisode(s)</span>{% endif %}
+                    {% if item.episode_count is defined %}<br><span class="muted">{{ t('dashboard.episodes_count', count=item.episode_count) }}</span>{% endif %}
                   </td>
                   <td>{{ item.year }}</td>
                   <td class="res-cell">{{ getResolutionBadge(item.res)|safe }}</td>
@@ -641,10 +663,10 @@ async function ignoreItem(title, type, btn) {
                     {% if ftp_batch %}
                       {% if confidence is not none %}
                         <span class="confidence-badge {% if confidence >= 80 %}confidence-high{% elif confidence >= 60 %}confidence-medium{% else %}confidence-low{% endif %}"
-                              title="{{ ftp_batch|length }}/{{ item.episode_count }} épisode(s) trouvé(s) sur FTP">{{ confidence }}%</span>
+                              title="{{ t('dashboard.ftp_batch_found_title', found=ftp_batch|length, total=item.episode_count) }}">{{ confidence }}%</span>
                       {% else %}<span class="ftp-badge">FTP</span>{% endif %}
                       {% if ftp_downloaded_count > 0 %}
-                        <br><span class="muted" style="font-size:.75rem;">{{ ftp_downloaded_count }}/{{ ftp_batch|length }} déjà téléchargé(s)</span>
+                        <br><span class="muted" style="font-size:.75rem;">{{ t('dashboard.ftp_already_downloaded', done=ftp_downloaded_count, total=ftp_batch|length) }}</span>
                       {% endif %}
                     {% elif ftp_item and ftp_path %}
                       {% if confidence is not none %}
@@ -664,13 +686,13 @@ async function ignoreItem(title, type, btn) {
                               data-episodes='{{ ftp_batch_pending | tojson }}'
                               data-media-key="show:{{ item.title | e }}"
                               data-job-ids="[]" data-status="idle"
-                              title="{{ ftp_batch_pending|length }} épisode(s) restant(s) à télécharger sur {{ ftp_batch|length }} trouvé(s)"
+                              title="{{ t('dashboard.ftp_batch_pending_title', pending=ftp_batch_pending|length, total=ftp_batch|length) }}"
                               onclick="handleFtpDownloadClick(this)">{{ t("dashboard.btn_ftp_download") }} ({{ ftp_batch_pending|length }})</button>
                           {% else %}
-                            <span class="muted" style="font-size:.8rem;">Tout téléchargé ({{ ftp_batch|length }})</span>
+                            <span class="muted" style="font-size:.8rem;">{{ t('dashboard.ftp_all_downloaded', total=ftp_batch|length) }}</span>
                           {% endif %}
                         {% elif ftp_item and ftp_path %}
-                          <button type="button" class="queue-move-btn" onclick="moveUp('{{ job_id }}')" title="Monter dans la file">▲</button>
+                          <button type="button" class="queue-move-btn" onclick="moveUp('{{ job_id }}')" title="{{ t('dashboard.queue_up') }}">▲</button>
                           <button class="btn btn-sm btn-ftp-download"
                             data-media-key="{{ item.media_key or ftp_path }}"
                             data-remote-path="{{ ftp_path }}"
@@ -680,7 +702,7 @@ async function ignoreItem(title, type, btn) {
                             data-job-id="" data-status="idle"
                             title="{{ ftp_path }}"
                             onclick="handleFtpDownloadClick(this)">{{ t("dashboard.btn_ftp_download") }}</button>
-                          <button type="button" class="queue-move-btn" onclick="moveDown('{{ job_id }}')" title="Descendre dans la file">▼</button>
+                          <button type="button" class="queue-move-btn" onclick="moveDown('{{ job_id }}')" title="{{ t('dashboard.queue_down') }}">▼</button>
                         {% endif %}
                       </div>
                       <button class="btn btn-sm btn-ignore"
@@ -739,12 +761,12 @@ async function ignoreItem(title, type, btn) {
               {% if lib.type == 'artist' or item.type == 'artist' %}
                 <tr onclick="toggleEpisodes('albums-{{ lib.title|b64encode }}-{{ loop.index }}', event)">
                   <td>{{ item.title | underscore_to_dash }}</td>
-                  <td><span class="muted">{{ (item.missing_albums or [])|length }} album(s) manquant(s)</span></td>
+                  <td><span class="muted">{{ t('dashboard.albums_missing_count', count=(item.missing_albums or [])|length) }}</span></td>
                 </tr>
                 <tr id="albums-{{ lib.title|b64encode }}-{{ loop.index }}" class="episode-details" style="display:none;">
                   <td colspan="2">
                     <table class="episode-table">
-                      <thead><tr><th>Album</th><th>Année</th><th>Codec</th><th>Bitrate</th></tr></thead>
+                      <thead><tr><th>{{ t("dashboard.th_album") }}</th><th>{{ t("dashboard.th_year") }}</th><th>{{ t("dashboard.th_codec") }}</th><th>{{ t("dashboard.th_bitrate") }}</th></tr></thead>
                       <tbody>
                         {% for album in item.missing_albums or [] %}
                           <tr>
@@ -784,10 +806,10 @@ async function ignoreItem(title, type, btn) {
                     {% if ftp_batch %}
                       {% if confidence is not none %}
                         <span class="confidence-badge {% if confidence >= 80 %}confidence-high{% elif confidence >= 60 %}confidence-medium{% else %}confidence-low{% endif %}"
-                              title="{{ ftp_batch|length }}/{{ item.missing_episodes|length }} épisode(s) manquant(s) trouvé(s) sur FTP">{{ confidence }}%</span>
+                              title="{{ t('dashboard.ftp_batch_missing_found_title', found=ftp_batch|length, total=item.missing_episodes|length) }}">{{ confidence }}%</span>
                       {% else %}<span class="ftp-badge">FTP</span>{% endif %}
                       {% if ftp_downloaded_count > 0 %}
-                        <br><span class="muted" style="font-size:.75rem;">{{ ftp_downloaded_count }}/{{ ftp_batch|length }} déjà téléchargé(s)</span>
+                        <br><span class="muted" style="font-size:.75rem;">{{ t('dashboard.ftp_already_downloaded', done=ftp_downloaded_count, total=ftp_batch|length) }}</span>
                       {% endif %}
                     {% elif ftp_item and ftp_path %}
                       {% if confidence is not none %}
@@ -807,13 +829,13 @@ async function ignoreItem(title, type, btn) {
                               data-episodes='{{ ftp_batch_pending | tojson }}'
                               data-media-key="show:{{ item.title | e }}"
                               data-job-ids="[]" data-status="idle"
-                              title="{{ ftp_batch_pending|length }} épisode(s) restant(s) à télécharger sur {{ ftp_batch|length }} trouvé(s)"
+                              title="{{ t('dashboard.ftp_batch_pending_title', pending=ftp_batch_pending|length, total=ftp_batch|length) }}"
                               onclick="handleFtpDownloadClick(this)">{{ t("dashboard.btn_ftp_download") }} ({{ ftp_batch_pending|length }})</button>
                           {% else %}
-                            <span class="muted" style="font-size:.8rem;">Tout téléchargé ({{ ftp_batch|length }})</span>
+                            <span class="muted" style="font-size:.8rem;">{{ t('dashboard.ftp_all_downloaded', total=ftp_batch|length) }}</span>
                           {% endif %}
                         {% elif ftp_item and ftp_path %}
-                          <button type="button" class="queue-move-btn" onclick="moveUp('{{ job_id }}')" title="Monter dans la file">▲</button>
+                          <button type="button" class="queue-move-btn" onclick="moveUp('{{ job_id }}')" title="{{ t('dashboard.queue_up') }}">▲</button>
                           <button class="btn btn-sm btn-ftp-download"
                             data-media-key="{{ item.media_key or ftp_path }}"
                             data-remote-path="{{ ftp_path }}"
@@ -823,7 +845,7 @@ async function ignoreItem(title, type, btn) {
                             data-job-id="" data-status="idle"
                             title="{{ ftp_path }}"
                             onclick="handleFtpDownloadClick(this)">{{ t("dashboard.btn_ftp_download") }}</button>
-                          <button type="button" class="queue-move-btn" onclick="moveDown('{{ job_id }}')" title="Descendre dans la file">▼</button>
+                          <button type="button" class="queue-move-btn" onclick="moveDown('{{ job_id }}')" title="{{ t('dashboard.queue_down') }}">▼</button>
                         {% endif %}
                       </div>
                       <button class="btn btn-sm btn-ignore"
@@ -868,7 +890,7 @@ async function ignoreItem(title, type, btn) {
                                 {% if ftp_item and ftp_path %}
                                   <div class="ftp-action-group">
                                     <div class="queue-move-buttons">
-                                      <button type="button" class="queue-move-btn" onclick="moveUp('{{ job_id }}')" title="Monter dans la file">▲</button>
+                                      <button type="button" class="queue-move-btn" onclick="moveUp('{{ job_id }}')" title="{{ t('dashboard.queue_up') }}">▲</button>
                                     </div>
                                     <button class="btn btn-sm btn-ftp-download"
                                       data-media-key="{{ ep.media_key or ftp_path }}"
@@ -883,7 +905,7 @@ async function ignoreItem(title, type, btn) {
                                       title="{{ ftp_path }}"
                                       onclick="handleFtpDownloadClick(this)">{{ t("dashboard.btn_ftp_download") }}</button>
                                     <div>
-                                      <button type="button" class="queue-move-btn" onclick="moveDown('{{ job_id }}')" title="Descendre dans la file">▼</button>
+                                      <button type="button" class="queue-move-btn" onclick="moveDown('{{ job_id }}')" title="{{ t('dashboard.queue_down') }}">▼</button>
                                     </div>
                                   </div>
                                 {% endif %}

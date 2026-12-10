@@ -488,7 +488,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const headers = [...thead.querySelectorAll("th")];
       const rows = tbody.querySelectorAll("tr");
       let episodesColIndex = -1;
-      headers.forEach((th, idx) => { if (th.textContent.trim().startsWith("Épisodes")) episodesColIndex = idx; });
+      headers.forEach((th, idx) => { if (th.textContent.trim().startsWith({{ t("mydashboard.th_episodes") | tojson }})) episodesColIndex = idx; });
       let serviceColIndex = -1;
       if (serviceFilter) headers.forEach((th, idx) => { if (th.textContent.trim().includes(serviceFilter)) serviceColIndex = idx; });
       headers.forEach((th, idx) => {
@@ -519,7 +519,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const visible = [...rows].filter(r => r.style.display !== 'none').length;
         const isActive = textFilter !== '' || serviceFilter !== '' || missingOnly;
         const fi = document.getElementById(`my-fi-${libId}`);
-        if (fi) fi.textContent = isActive ? `${visible} résultat${visible !== 1 ? 's' : ''} sur ${total}` : '';
+        if (fi) fi.textContent = isActive ? i18nFmt(I18N.results_count, { visible, total }) : '';
         const tcSpan = document.getElementById(`my-tc-${libId}`);
         if (tcSpan) tcSpan.textContent = isActive ? `(${visible}\u202f/\u202f${total})` : `(${total})`;
       }
@@ -554,14 +554,14 @@ document.addEventListener("DOMContentLoaded", function () {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ title: q, type })
         });
-        if (!res.ok) throw new Error('La recherche a échoué.');
+        if (!res.ok) throw new Error({{ t("mydashboard.search_failed") | tojson }});
         const data = await res.json();
         const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-        let html = '<h4>Résultats pour "' + esc(q) + '"</h4>';
+        let html = '<h4>' + esc(i18nFmt({{ t("mydashboard.search_results_for") | tojson }}, { q })) + '</h4>';
         if (!Object.keys(data.streaming||{}).length && !Object.keys(data.purchase||{}).length) {
-          html += '<p>Aucun service de streaming ou d\'achat trouvé.</p>';
+          html += '<p>' + esc({{ t("mydashboard.search_none") | tojson }}) + '</p>';
         } else if (Object.keys(data.streaming||{}).length) {
-          html += '<h5>Disponible en streaming sur :</h5><ul>';
+          html += '<h5>' + esc({{ t("mydashboard.search_streaming_on") | tojson }}) + '</h5><ul>';
           for (const [service, details] of Object.entries(data.streaming)) {
             const logoUrl = String(details?.logo || '');
             const logo = /^https:\/\//i.test(logoUrl) ? `<img src="${esc(logoUrl)}" class="service-logo" alt=""> ` : '';
