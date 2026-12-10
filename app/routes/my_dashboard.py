@@ -297,9 +297,9 @@ def my_dashboard():
                         elif resolution >= 480:
                             resolution_counter["480p"] += 1
                         else:
-                            resolution_counter["Autre"] += 1
+                            resolution_counter[tr("mydashboard.res_other")] += 1
                     else:
-                        resolution_counter["Inconnue"] += 1
+                        resolution_counter[tr("mydashboard.res_unknown")] += 1
 
                     item_data = {
                         "title": title,

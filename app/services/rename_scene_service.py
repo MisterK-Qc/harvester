@@ -441,13 +441,13 @@ def validate_video_integrity(filepath, timeout=1800):
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return False, f"Timeout après {timeout}s"
+        return False, tr("msg.timeout_after", seconds=timeout)
     except Exception as e:
         return False, str(e)
 
     if result.returncode != 0:
         lines = [l for l in result.stderr.strip().splitlines() if l.strip()]
-        return False, (lines[-1][:200] if lines else "erreur de décodage")
+        return False, (lines[-1][:200] if lines else tr("msg.decode_error"))
 
     return True, ""
 

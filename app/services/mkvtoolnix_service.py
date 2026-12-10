@@ -468,7 +468,7 @@ def set_audio_track_language(file_path: str, mkvpropedit_path: str,
         raise ValueError(tr("msg.lang_empty"))
     result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=60)
     if result.returncode != 0:
-        detail = (result.stdout or "").strip() or (result.stderr or "").strip() or "pas de détail"
+        detail = (result.stdout or "").strip() or (result.stderr or "").strip() or tr("msg.no_detail")
         raise RuntimeError(f"mkvpropedit (code {result.returncode}): {detail}")
 
 

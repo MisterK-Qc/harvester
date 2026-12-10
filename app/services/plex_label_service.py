@@ -217,7 +217,7 @@ def _worker(plex_token, api_key, library_configs, watch_region, providers):
                 # arrive plus souvent qu'on pense, même sur des items bien reconnus par Plex.
                 if not label:
                     label = _get_label_by_title(item.title, getattr(item, "year", None), media_type, api_key, providers)
-                    source = "TMDb (titre+année)"
+                    source = tr("log.sl_source_title_year")
 
                 if not label:
                     skipped += 1
