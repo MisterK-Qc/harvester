@@ -228,11 +228,11 @@ btnConfirm?.addEventListener('click', async () => {
       snapStatus.innerHTML = _i18n.created_prefix + data.filename;
       setTimeout(() => location.reload(), 1200);
     } else {
-      snapStatus.innerHTML = '❌ ' + (data.error || 'Erreur inconnue');
+      snapStatus.innerHTML = '❌ ' + (data.error || I18N.unknown_error);
       btnConfirm.disabled = false;
     }
   } catch(e) {
-    snapStatus.innerHTML = '❌ Erreur réseau';
+    snapStatus.innerHTML = '❌ ' + I18N.network_error;
     btnConfirm.disabled = false;
   }
 });
@@ -282,10 +282,10 @@ document.getElementById('btn-diff')?.addEventListener('click', async () => {
   try {
     const resp = await fetch(`/snapshots/diff?ref=${encodeURIComponent(ref)}&current=${encodeURIComponent(cur)}`);
     const data = await resp.json();
-    if (!data.ok) { box.innerHTML = '❌ ' + (data.error || 'Erreur'); return; }
+    if (!data.ok) { box.innerHTML = '❌ ' + (data.error || I18N.error); return; }
     box.innerHTML = renderDiff(data);
   } catch(e) {
-    box.innerHTML = '❌ Erreur réseau';
+    box.innerHTML = '❌ ' + I18N.network_error;
   }
 });
 

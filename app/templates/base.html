@@ -1,10 +1,32 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="{{ current_lang }}">
 <head>
   <meta charset="UTF-8">
   <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.ico') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
   <title>{% block title %}Harvester{% endblock %}</title>
+  <script>
+  // Textes communs accessibles depuis le JS de toutes les pages
+  window.I18N = {
+    network_error: {{ t("common.network_error") | tojson }},
+    unknown_error: {{ t("common.unknown_error") | tojson }},
+    error:         {{ t("common.error")         | tojson }},
+    done:          {{ t("common.done")          | tojson }},
+    cancelled:     {{ t("common.cancelled")     | tojson }},
+    loading:       {{ t("common.loading")       | tojson }},
+    preparing:     {{ t("common.preparing")     | tojson }},
+    queueing:      {{ t("common.queueing")      | tojson }},
+    movie:         {{ t("common.movie")         | tojson }},
+    show:          {{ t("common.show")          | tojson }},
+    season:        {{ t("common.season")        | tojson }},
+    episodes:      {{ t("common.episodes")      | tojson }},
+    results_count: {{ t("common.results_count") | tojson }},
+  };
+  // Remplace les {placeholders} d'un texte traduit : i18nFmt(I18N.results_count, {visible: 3, total: 10})
+  window.i18nFmt = function (s, vars) {
+    return String(s).replace(/\{(\w+)\}/g, function (m, k) { return (vars && k in vars) ? vars[k] : m; });
+  };
+  </script>
   {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">

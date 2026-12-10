@@ -120,7 +120,7 @@ def create_app():
             lang = app.config.get("LANGUAGE", "fr")
             return translate(lang, key, **kwargs)
 
-        return {"t": t}
+        return {"t": t, "current_lang": app.config.get("LANGUAGE", "fr")}
 
     # ------------------------------------------------------------------
     # Build info (injecté au build Docker — voir Dockerfile / docker-publish.yml)

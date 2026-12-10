@@ -49,7 +49,7 @@
          onerror="this.replaceWith(document.createTextNode('🏳️'))">
     <span>{{ txt }}</span>
     {% if language_list and track_idx %}
-    <select class="lang-override" data-track-index="{{ track_idx }}" title="Changer la langue de cette piste">
+    <select class="lang-override" data-track-index="{{ track_idx }}" title="{{ t('mkv.change_track_lang') }}">
       {% for ll in language_list %}
         <option value="{{ ll }}" {% if ll|lower == l %}selected{% endif %}>{{ ll }}</option>
       {% endfor %}
@@ -186,7 +186,7 @@
           <tr data-filename="{{ folder.b64 }}"
               data-plex-title="{{ folder.plex_title or folder.title or folder.folder_clean or '' }}"
               data-plex-year="{{ folder.plex_year or folder.year or '' }}">
-            <td>{{ folder.folder | underscore_to_dash }} ({{ folder.count }} épisode{{ 's' if folder.count > 1 else '' }})</td>
+            <td>{{ folder.folder | underscore_to_dash }} ({{ t('mkv.episodes_count', count=folder.count) }})</td>
             <td>
               {% for lg in folder.languages %}{{ language_badge(lg, mkv_language_list) }}
               {% else %}<span class="pill">N/A</span>{% endfor %}
@@ -242,6 +242,22 @@
 <script>
 (() => {
   const destinations = {{ (destinations or {}) | tojson }};
+  const _t = {
+    launch:            {{ t("mkv.btn_launch")            | tojson }},
+    process_folder:    {{ t("mkv.btn_process_folder")    | tojson }},
+    cancel:            {{ t("mkv.btn_cancel")            | tojson }},
+    waiting:           {{ t("mkv.status_waiting")        | tojson }},
+    queued:            {{ t("mkv.status_queued")         | tojson }},
+    processing:        {{ t("mkv.status_processing")     | tojson }},
+    sse_error:         {{ t("mkv.sse_error")             | tojson }},
+    invalid_dest:      {{ t("mkv.invalid_destination")   | tojson }},
+    cancel_failed:     {{ t("mkv.cancel_failed")         | tojson }},
+    job_cancelled:     {{ t("mkv.job_cancelled")         | tojson }},
+    cancel_requested:  {{ t("mkv.cancel_requested")      | tojson }},
+    delete_confirm:    {{ t("mkv.delete_confirm")        | tojson }},
+    deleting:          {{ t("mkv.deleting")              | tojson }},
+    lang_added:        {{ t("mkv.lang_added")            | tojson }},
+  };
   const activeStreams = {};
   const globalProgress = document.getElementById('global-progress');
   const progressLabel = document.getElementById('progress-label');
@@ -317,31 +333,31 @@
     row.dataset.state = state;
 
     if (state === 'idle') {
-      btn.disabled = false; btn.textContent = isFolder ? '📁 Traiter le dossier' : 'Lancer';
-      statusCell.textContent = 'En attente'; statusCell.className = 'status'; return;
+      btn.disabled = false; btn.textContent = isFolder ? _t.process_folder : _t.launch;
+      statusCell.textContent = _t.waiting; statusCell.className = 'status'; return;
     }
     if (state === 'pending') {
-      btn.disabled = false; btn.textContent = 'Annuler';
-      statusCell.textContent = '🕒 En attente'; statusCell.className = 'status processing'; return;
+      btn.disabled = false; btn.textContent = _t.cancel;
+      statusCell.textContent = _t.queued; statusCell.className = 'status processing'; return;
     }
     if (state === 'running') {
-      btn.disabled = false; btn.textContent = 'Annuler';
-      statusCell.textContent = data ? `⏳ ${data.current}/${data.total} (${data.percent}%)` : '⏳ En traitement...';
+      btn.disabled = false; btn.textContent = _t.cancel;
+      statusCell.textContent = data ? `⏳ ${data.current}/${data.total} (${data.percent}%)` : _t.processing;
       statusCell.className = 'status processing'; return;
     }
     if (state === 'cancelled') {
-      btn.disabled = false; btn.textContent = 'Annulé';
-      statusCell.textContent = '🛑 Annulé'; statusCell.className = 'status error'; return;
+      btn.disabled = false; btn.textContent = I18N.cancelled;
+      statusCell.textContent = '🛑 ' + I18N.cancelled; statusCell.className = 'status error'; return;
     }
     if (state === 'done') {
-      btn.disabled = false; btn.textContent = 'Terminé';
-      statusCell.textContent = data ? `✔️ ${data.current}/${data.total} (${data.percent}%)` : '✔️ Terminé';
+      btn.disabled = false; btn.textContent = I18N.done;
+      statusCell.textContent = data ? `✔️ ${data.current}/${data.total} (${data.percent}%)` : '✔️ ' + I18N.done;
       statusCell.className = 'status success';
       localStorage.removeItem('mkv_active_job'); return;
     }
     if (state === 'error') {
-      btn.disabled = false; btn.textContent = isFolder ? '📁 Traiter le dossier' : 'Lancer';
-      statusCell.textContent = data && data.error ? `❌ ${data.error}` : '❌ Erreur';
+      btn.disabled = false; btn.textContent = isFolder ? _t.process_folder : _t.launch;
+      statusCell.textContent = data && data.error ? `❌ ${data.error}` : '❌ ' + I18N.error;
       statusCell.className = 'status error';
       localStorage.removeItem('mkv_active_job');
     }
@@ -364,19 +380,19 @@
       }
       if (data.cancelled || data.status === 'cancelled') {
         setRowState(row, 'cancelled', isFolder, data);
-        if (progressLabel) progressLabel.textContent = '🛑 Annulé';
+        if (progressLabel) progressLabel.textContent = '🛑 ' + I18N.cancelled;
         closeStream(id); localStorage.removeItem('mkv_active_job');
         setTimeout(() => { if (globalProgress) globalProgress.style.display = 'none'; }, 1200); return;
       }
       if (data.status === 'done' || data.done) {
         setRowState(row, 'done', isFolder, data);
-        if (progressLabel) progressLabel.textContent = '✅ Terminé';
+        if (progressLabel) progressLabel.textContent = '✅ ' + I18N.done;
         closeStream(id); localStorage.removeItem('mkv_active_job');
         setTimeout(() => { if (globalProgress) globalProgress.style.display = 'none'; }, 1200); return;
       }
       if (data.status === 'error') {
         setRowState(row, 'error', isFolder, data);
-        if (progressLabel) progressLabel.textContent = '❌ Erreur';
+        if (progressLabel) progressLabel.textContent = '❌ ' + I18N.error;
         closeStream(id); localStorage.removeItem('mkv_active_job');
         setTimeout(() => { if (globalProgress) globalProgress.style.display = 'none'; }, 1200);
       }
@@ -392,8 +408,8 @@
     es.onerror = () => {
       const state = row.dataset.state || '';
       if (state !== 'done' && state !== 'cancelled' && state !== 'idle') {
-        setRowState(row, 'error', isFolder, { error: 'Erreur SSE' });
-        if (progressLabel) progressLabel.textContent = '❌ Erreur SSE';
+        setRowState(row, 'error', isFolder, { error: _t.sse_error });
+        if (progressLabel) progressLabel.textContent = '❌ ' + _t.sse_error;
       }
       closeStream(id);
     };
@@ -417,7 +433,7 @@
     const languageOverrides = collectLangOverrides(row);
 
     if (!category || !(category in (destinations || {}))) {
-      statusCell.textContent = '❌ Destination invalide (voir Config)';
+      statusCell.textContent = _t.invalid_dest;
       statusCell.className = 'status error'; return;
     }
 
@@ -426,7 +442,7 @@
     localStorage.setItem('mkv_active_job', JSON.stringify({ job_id: id, filename }));
 
     if (globalProgress) globalProgress.style.display = 'block';
-    if (progressLabel) progressLabel.textContent = '🕒 Ajout à la file...';
+    if (progressLabel) progressLabel.textContent = '🕒 ' + I18N.queueing;
     setRowState(row, 'pending', isFolder);
 
     try {
@@ -436,13 +452,13 @@
       });
       const data = await res.json();
       if (data.status === 'error') {
-        setRowState(row, 'error', isFolder, { error: data.message || 'Erreur' });
-        if (progressLabel) progressLabel.textContent = '❌ Erreur'; return;
+        setRowState(row, 'error', isFolder, { error: data.message || I18N.error });
+        if (progressLabel) progressLabel.textContent = '❌ ' + I18N.error; return;
       }
       startSSE(id, row, isFolder);
     } catch {
-      setRowState(row, 'error', isFolder, { error: 'Erreur réseau' });
-      if (progressLabel) progressLabel.textContent = '❌ Erreur réseau';
+      setRowState(row, 'error', isFolder, { error: I18N.network_error });
+      if (progressLabel) progressLabel.textContent = '❌ ' + I18N.network_error;
     }
   }
 
@@ -455,16 +471,16 @@
         body: JSON.stringify({ job_id: id })
       });
       const data = await res.json();
-      if (data.status === 'error') { setRowState(row, 'error', isFolder, { error: data.message || 'Impossible d\'annuler' }); return; }
+      if (data.status === 'error') { setRowState(row, 'error', isFolder, { error: data.message || _t.cancel_failed }); return; }
       const currentState = row.dataset.state || '';
       if (currentState === 'pending') {
         setRowState(row, 'cancelled', isFolder);
-        if (progressLabel) progressLabel.textContent = '🛑 Job annulé';
+        if (progressLabel) progressLabel.textContent = _t.job_cancelled;
         closeStream(id);
       } else {
-        if (progressLabel) progressLabel.textContent = '🛑 Annulation demandée...';
+        if (progressLabel) progressLabel.textContent = _t.cancel_requested;
       }
-    } catch { setRowState(row, 'error', isFolder, { error: 'Impossible d\'annuler' }); }
+    } catch { setRowState(row, 'error', isFolder, { error: _t.cancel_failed }); }
   }
 
   async function handleClick(btn, isFolder) {
@@ -490,9 +506,9 @@
     const state = row.dataset.state || 'idle';
     if (state === 'pending' || state === 'running') return;
     const filename = utf8FromB64(row.dataset.filename);
-    if (!confirm(`Supprimer définitivement :\n${filename} ?`)) return;
+    if (!confirm(i18nFmt(_t.delete_confirm, { filename }))) return;
     const statusCell = row.querySelector('.status');
-    statusCell.textContent = '⏳ Suppression…'; statusCell.className = 'status processing';
+    statusCell.textContent = _t.deleting; statusCell.className = 'status processing';
     btn.disabled = true;
     try {
       const res = await fetch('{{ url_for("mkv.delete_mkv") }}', {
@@ -501,8 +517,8 @@
       });
       const data = await res.json();
       if (data.status === 'ok') { row.remove(); }
-      else { statusCell.textContent = `❌ ${data.message || 'Erreur'}`; statusCell.className = 'status error'; btn.disabled = false; }
-    } catch { statusCell.textContent = '❌ Erreur réseau'; statusCell.className = 'status error'; btn.disabled = false; }
+      else { statusCell.textContent = `❌ ${data.message || I18N.error}`; statusCell.className = 'status error'; btn.disabled = false; }
+    } catch { statusCell.textContent = '❌ ' + I18N.network_error; statusCell.className = 'status error'; btn.disabled = false; }
   }
 
   document.querySelectorAll('.delete-btn').forEach((b) => {
@@ -572,14 +588,14 @@
           });
           addLangInput.value = '';
           addLangMsg.style.color = 'var(--success, #4caf50)';
-          addLangMsg.textContent = `✔ ${code} ajouté`;
+          addLangMsg.textContent = i18nFmt(_t.lang_added, { code });
         } else {
           addLangMsg.style.color = 'var(--error, #f44336)';
-          addLangMsg.textContent = data.message || 'Erreur';
+          addLangMsg.textContent = data.message || I18N.error;
         }
       } catch {
         addLangMsg.style.color = 'var(--error, #f44336)';
-        addLangMsg.textContent = 'Erreur réseau';
+        addLangMsg.textContent = I18N.network_error;
       }
       addLangBtn.disabled = false;
     });
