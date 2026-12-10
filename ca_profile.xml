@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>Harvester is a self-hosted media library companion for Unraid, developed by MisterK-Qc. It compares your local media server library against shared remote servers, indexes FTP sources for automated downloading, and provides MKV audio and subtitle track management through MKVToolNix. The web interface is bilingual (English/French). Bug reports and feature requests are welcome on the GitHub issue tracker.</Profile>
+  <Icon>https://raw.githubusercontent.com/MisterK-Qc/harvester/main/app/static/harvester-mark.png</Icon>
+  <WebPage>https://github.com/MisterK-Qc/harvester</WebPage>
+</CommunityApplications>
