@@ -170,8 +170,8 @@
         <strong>{{ t("playlist.saved_title") }}</strong>
         <span id="pl-saved-count" style="color:var(--muted);font-size:.8rem;"></span>
       </div>
-      <button id="pl-sync-now-btn" class="button-secondary" style="padding:2px 10px;font-size:.8rem;white-space:nowrap;" title="Vérifier maintenant les placeholders de toutes les playlists">
-        ↻ Sync
+      <button id="pl-sync-now-btn" class="button-secondary" style="padding:2px 10px;font-size:.8rem;white-space:nowrap;" title="{{ t('playlist.sync_now_title') }}">
+        {{ t("playlist.sync_now_btn") }}
       </button>
     </div>
     <div class="pl-saved-list" id="pl-saved-list"></div>
@@ -247,6 +247,26 @@
 {% block scripts %}
 <script>
 (function () {
+  const _P = {
+    sync_btn: {{ t("playlist.sync_now_btn") | tojson }},
+    sync_done: {{ t("playlist.sync_done") | tojson }},
+    sync_error: {{ t("playlist.sync_error") | tojson }},
+    flatten: {{ t("playlist.flatten_title") | tojson }},
+    link_title: {{ t("playlist.link_title") | tojson }},
+    link_btn: {{ t("playlist.link_btn") | tojson }},
+    drag: {{ t("playlist.drag_title") | tojson }},
+    eps_short: {{ t("playlist.episodes_short") | tojson }},
+    ep_short: {{ t("playlist.episode_short") | tojson }},
+    search_plex: {{ t("playlist.search_plex_placeholder") | tojson }},
+    all: {{ t("playlist.filter_all") | tojson }},
+    movies: {{ t("playlist.filter_movies") | tojson }},
+    shows: {{ t("playlist.filter_shows") | tojson }},
+    episodes_link: {{ t("playlist.episodes_link") | tojson }},
+    no_episode: {{ t("playlist.no_episode_found") | tojson }},
+    back: {{ t("playlist.back") | tojson }},
+    newly: {{ t("playlist.newly_available") | tojson }},
+    pushed: {{ t("playlist.auto_pushed") | tojson }},
+  };
   const previewBtn = document.getElementById('pl-preview-btn');
   const scratchBtn = document.getElementById('pl-scratch-btn');
   const pushBtn    = document.getElementById('pl-push-btn');
@@ -471,13 +491,13 @@
       if (isPlaceholder) {
         badge = '<span class="pl-badge-pending">⏳ {{ t("playlist.badge_pending") }}</span>';
       } else if (item.type === 'movie') {
-        badge = '<span class="pl-badge-movie">Film</span>';
+        badge = '<span class="pl-badge-movie">' + I18N.movie + '</span>';
       } else if (item.type === 'episode') {
         badge = `<span class="pl-badge-episode">S${String(item.season||0).padStart(2,'0')}E${String(item.episode_num||0).padStart(2,'0')}</span>`;
       } else if (item.type === 'season') {
         badge = `<span class="pl-badge-episode">S${String(item.season||0).padStart(2,'0')}</span>`;
       } else {
-        badge = '<span class="pl-badge-show">Série</span>';
+        badge = '<span class="pl-badge-show">' + I18N.show + '</span>';
       }
 
       const year = item.year ? ` (${item.year})` : '';
@@ -486,10 +506,10 @@
         ? `<button class="pl-expand-btn" data-idx="${idx}" title="{{ t('playlist.expand_episodes') }}">▶</button>`
         : '';
       const flattenBtn = (item.type === 'show' && item.episodes && item.episodes.length > 0)
-        ? `<button class="pl-flatten-btn" data-idx="${idx}" title="Détacher les épisodes">⇩</button>`
+        ? `<button class="pl-flatten-btn" data-idx="${idx}" title="${_P.flatten}">⇩</button>`
         : '';
       const linkBtn = isPlaceholder
-        ? `<button class="pl-link-btn ${_linkIdx === idx ? 'pl-link-btn-active' : ''}" data-idx="${idx}" title="Lier à un item Plex">🔗</button>`
+        ? `<button class="pl-link-btn ${_linkIdx === idx ? 'pl-link-btn-active' : ''}" data-idx="${idx}" title="${_P.link_title}">🔗</button>`
         : '';
       const removeBtn = `<button class="pl-remove-btn" data-idx="${idx}">✕</button>`;
 
@@ -499,17 +519,17 @@
       } else if (item.type === 'episode') {
         plexCol = escHtml(item.show_title || item.plex_title || '');
       } else if (item.type === 'season') {
-        const epCount = item.episode_count ? ` <span style="color:var(--muted);font-size:.75rem;">(${item.episode_count} ép.)</span>` : '';
+        const epCount = item.episode_count ? ` <span style="color:var(--muted);font-size:.75rem;">${i18nFmt(_P.eps_short, { count: item.episode_count })}</span>` : '';
         plexCol = escHtml(item.plex_title || item.show_title || '') + epCount;
       } else {
         plexCol = escHtml(item.plex_title || '');
       }
 
       const titleDisplay = item.type === 'season'
-        ? escHtml(item.show_title || item.title) + ` <span style="color:var(--muted);font-size:.8rem;">Saison ${item.season||'?'}</span>`
+        ? escHtml(item.show_title || item.title) + ` <span style="color:var(--muted);font-size:.8rem;">${I18N.season} ${item.season||'?'}</span>`
         : escHtml(item.title) + escHtml(year);
       let rows = `<tr class="pl-item-row ${isPlaceholder ? 'pl-pending-row' : ''}" draggable="true" data-idx="${idx}">
-        <td class="pl-drag-handle" title="Drag to reorder">⠿</td>
+        <td class="pl-drag-handle" title="${_P.drag}">⠿</td>
         <td>${chk}</td>
         <td>${badge}</td>
         <td>${titleDisplay}</td>
@@ -522,11 +542,11 @@
         rows += `<tr class="pl-link-row" data-link-idx="${idx}">
           <td colspan="4" style="padding:.4rem .6rem;">
             <div style="display:flex;gap:.4rem;align-items:center;">
-              <input type="search" id="pl-link-input-${idx}" placeholder="Rechercher dans Plex…" style="flex:1;font-size:.82rem;" autocomplete="off">
+              <input type="search" id="pl-link-input-${idx}" placeholder="${_P.search_plex}" style="flex:1;font-size:.82rem;" autocomplete="off">
               <select id="pl-link-type-${idx}" style="padding:4px 6px;font-size:.82rem;">
-                <option value="">Tout</option>
-                <option value="movie" ${item.type==='movie'?'selected':''}>Films</option>
-                <option value="show"  ${item.type==='show'||item.type==='episode'?'selected':''}>Séries</option>
+                <option value="">${_P.all}</option>
+                <option value="movie" ${item.type==='movie'?'selected':''}>${_P.movies}</option>
+                <option value="show"  ${item.type==='show'||item.type==='episode'?'selected':''}>${_P.shows}</option>
               </select>
               <button class="button-secondary pl-link-search-btn" data-link-idx="${idx}" style="padding:4px 8px;font-size:.82rem;">🔍</button>
             </div>
@@ -704,11 +724,11 @@
   function _renderLinkShowResults(idx, results, resultsEl) {
     resultsEl.innerHTML = `<div class="pl-search-results" style="max-height:220px;overflow-y:auto;">${
       results.map(r => {
-        const badge = r.type === 'movie' ? '<span class="pl-badge-movie">Film</span>' : '<span class="pl-badge-show">Série</span>';
+        const badge = r.type === 'movie' ? '<span class="pl-badge-movie">' + I18N.movie + '</span>' : '<span class="pl-badge-show">' + I18N.show + '</span>';
         const year  = r.year ? ` (${r.year})` : '';
         const action = r.type === 'show'
-          ? `<span style="margin-left:auto;font-size:.73rem;color:var(--muted);white-space:nowrap;">▶ Épisodes</span>`
-          : `<span style="margin-left:auto;font-size:.73rem;color:var(--accent);white-space:nowrap;">🔗 Lier</span>`;
+          ? `<span style="margin-left:auto;font-size:.73rem;color:var(--muted);white-space:nowrap;">${_P.episodes_link}</span>`
+          : `<span style="margin-left:auto;font-size:.73rem;color:var(--accent);white-space:nowrap;">${_P.link_btn}</span>`;
         return `<div class="pl-search-result-row" data-key="${escHtml(r.key)}" data-title="${escHtml(r.title)}" data-type="${r.type}">
           ${badge} ${escHtml(r.title)}${escHtml(year)} ${action}
         </div>`;
@@ -731,7 +751,7 @@
       .then(r => r.json())
       .then(data => {
         if (!data.ok || !data.episodes.length) {
-          resultsEl.innerHTML = `<p class="pl-muted" style="font-size:.8rem;padding:.3rem;">Aucun épisode trouvé.</p>`;
+          resultsEl.innerHTML = `<p class="pl-muted" style="font-size:.8rem;padding:.3rem;">${_P.no_episode}</p>`;
           return;
         }
         // Group by season
@@ -739,10 +759,10 @@
         data.episodes.forEach(ep => { (seasons[ep.season] = seasons[ep.season] || []).push(ep); });
 
         let html = `<div class="pl-search-results" style="max-height:260px;overflow-y:auto;">`;
-        html += `<div class="pl-search-result-row pl-link-back-btn" style="color:var(--muted);font-size:.78rem;">← Retour</div>`;
+        html += `<div class="pl-search-result-row pl-link-back-btn" style="color:var(--muted);font-size:.78rem;">${_P.back}</div>`;
         html += `<div style="padding:.2rem .75rem;font-size:.8rem;font-weight:600;color:var(--fg);border-bottom:1px solid var(--border);">${escHtml(showTitle)}</div>`;
         Object.keys(seasons).sort((a,b) => a-b).forEach(s => {
-          html += `<div style="padding:.2rem .75rem .1rem;font-size:.75rem;font-weight:600;color:var(--muted);">Saison ${s}</div>`;
+          html += `<div style="padding:.2rem .75rem .1rem;font-size:.75rem;font-weight:600;color:var(--muted);">${I18N.season} ${s}</div>`;
           seasons[s].forEach(ep => {
             const se = `S${String(ep.season).padStart(2,'0')}E${String(ep.episode).padStart(2,'0')}`;
             html += `<div class="pl-search-result-row pl-ep-link-row" style="padding-left:1.25rem;font-size:.8rem;"
@@ -763,7 +783,7 @@
           });
         });
       })
-      .catch(() => { resultsEl.innerHTML = `<p class="pl-muted" style="font-size:.8rem;padding:.3rem;">Erreur réseau.</p>`; });
+      .catch(() => { resultsEl.innerHTML = `<p class="pl-muted" style="font-size:.8rem;padding:.3rem;">${I18N.network_error}.</p>`; });
   }
 
   function doLinkSearch(idx) {
@@ -784,7 +804,7 @@
         }
         _renderLinkShowResults(idx, data.results, resultsEl);
       })
-      .catch(() => { resultsEl.innerHTML = `<p class="pl-muted" style="font-size:.8rem;">Erreur réseau.</p>`; });
+      .catch(() => { resultsEl.innerHTML = `<p class="pl-muted" style="font-size:.8rem;">${I18N.network_error}.</p>`; });
   }
 
   // Remplace un show expandé par ses épisodes comme items indépendants
@@ -873,19 +893,19 @@
         const se = (u.season != null && u.episode != null)
           ? `S${String(u.season).padStart(2,'0')}E${String(u.episode).padStart(2,'0')}`
           : '';
-        badge = `<span class="pl-badge-episode">${se || 'Ép.'}</span>`;
+        badge = `<span class="pl-badge-episode">${se || _P.ep_short}</span>`;
         const showName = u.show_title ? `<span style="color:var(--muted);font-size:.8rem;">${escHtml(u.show_title)}</span> — ` : '';
         titleCell = `${showName}${escHtml(u.title)}`;
         year = '';
       } else if (u.type === 'season') {
         badge = `<span class="pl-badge-episode">S${String(u.season||0).padStart(2,'0')}</span>`;
         const showName = u.show_title ? `<span style="color:var(--muted);font-size:.8rem;">${escHtml(u.show_title)}</span> ` : '';
-        titleCell = `${showName}<span>Saison ${u.season||'?'}</span>`;
+        titleCell = `${showName}<span>${I18N.season} ${u.season||'?'}</span>`;
         year = '';
       } else {
         badge = u.type === 'movie'
-          ? '<span class="pl-badge-movie">Film</span>'
-          : '<span class="pl-badge-show">Série</span>';
+          ? '<span class="pl-badge-movie">' + I18N.movie + '</span>'
+          : '<span class="pl-badge-show">' + I18N.show + '</span>';
         year = u.year ? ` (${u.year})` : '';
         titleCell = `${escHtml(u.title)}${escHtml(year)}`;
       }
@@ -964,13 +984,13 @@
     const rows = pending.map(({ it, idx }) => {
       let badge;
       if (it.type === 'movie') {
-        badge = '<span class="pl-badge-movie">Film</span>';
+        badge = '<span class="pl-badge-movie">' + I18N.movie + '</span>';
       } else if (it.type === 'episode') {
         badge = `<span class="pl-badge-episode">S${String(it.season||0).padStart(2,'0')}E${String(it.episode_num||0).padStart(2,'0')}</span>`;
       } else if (it.type === 'season') {
         badge = `<span class="pl-badge-episode">S${String(it.season||0).padStart(2,'0')}</span>`;
       } else {
-        badge = '<span class="pl-badge-show">Série</span>';
+        badge = '<span class="pl-badge-show">' + I18N.show + '</span>';
       }
 
       const year = it.year ? ` (${it.year})` : '';
@@ -986,7 +1006,7 @@
         <td>${titleCell}</td>
         <td>${tmdb}</td>
         <td style="white-space:nowrap;">
-          <button class="pl-link-btn pl-reserved-link-btn" data-idx="${idx}" title="Lier à un item Plex">🔗</button>
+          <button class="pl-link-btn pl-reserved-link-btn" data-idx="${idx}" title="${_P.link_title}">🔗</button>
           <button class="pl-remove-btn pl-reserved-remove-btn" data-idx="${idx}">✕</button>
         </td>
       </tr>`;
@@ -1075,7 +1095,7 @@
           }
           resultsEl.innerHTML = `<div class="pl-search-results">${
             data.results.map(r => {
-              const badge = r.type === 'movie' ? '<span class="pl-badge-movie">Film</span>' : '<span class="pl-badge-show">Série</span>';
+              const badge = r.type === 'movie' ? '<span class="pl-badge-movie">' + I18N.movie + '</span>' : '<span class="pl-badge-show">' + I18N.show + '</span>';
               const year = r.year ? ` (${r.year})` : '';
               return `<div class="pl-search-result-row"
                 data-key="${escHtml(r.key)}" data-title="${escHtml(r.title)}"
@@ -1108,7 +1128,7 @@
             });
           });
         })
-        .catch(() => { resultsEl.innerHTML = `<p class="pl-muted">Erreur réseau.</p>`; });
+        .catch(() => { resultsEl.innerHTML = `<p class="pl-muted">${I18N.network_error}.</p>`; });
     };
 
     searchBtn.addEventListener('click', doSearch);
@@ -1138,8 +1158,8 @@
           tmdbResultsEl.innerHTML = `<div class="pl-search-results">${
             data.results.map(r => {
               const badge = r.type === 'movie'
-                ? '<span class="pl-badge-movie">Film</span>'
-                : '<span class="pl-badge-show">Série</span>';
+                ? '<span class="pl-badge-movie">' + I18N.movie + '</span>'
+                : '<span class="pl-badge-show">' + I18N.show + '</span>';
               const year = r.year ? ` (${r.year})` : '';
               const poster = r.poster
                 ? `<img src="${escHtml(r.poster)}" alt="" style="width:28px;height:42px;object-fit:cover;border-radius:2px;flex-shrink:0;">`
@@ -1185,7 +1205,7 @@
             });
           });
         })
-        .catch(() => { tmdbResultsEl.innerHTML = `<p class="pl-muted">Erreur réseau.</p>`; });
+        .catch(() => { tmdbResultsEl.innerHTML = `<p class="pl-muted">${I18N.network_error}.</p>`; });
     };
 
     tmdbSearchBtn.addEventListener('click', doTmdbSearch);
@@ -1301,8 +1321,8 @@
                 renderAll(false);
                 pushBtn.style.display = _items.some(i => i.available) ? '' : 'none';
                 if (data.newly_available > 0) {
-                  const pushMsg = data.auto_pushed ? ' — playlist Plex mise à jour' : '';
-                  statusEl.innerHTML = `<span style="color:#4caf50;">✅ ${data.newly_available} nouveau(x) disponible(s)${pushMsg} !</span>`;
+                  const pushMsg = data.auto_pushed ? _P.pushed : '';
+                  statusEl.innerHTML = `<span style="color:#4caf50;">${escHtml(i18nFmt(_P.newly, { count: data.newly_available, push: pushMsg }))}</span>`;
                   setTimeout(() => { statusEl.textContent = ''; }, 5000);
                   loadSavedPlaylists();
                 }
@@ -1370,16 +1390,16 @@
       .then(r => r.json())
       .then(data => {
         btn.disabled = false;
-        btn.innerHTML = '↻ Sync';
+        btn.textContent = _P.sync_btn;
         if (data.ok) {
           loadSavedPlaylists();
-          statusEl.innerHTML = '<span style="color:#4caf50;">✅ Sync terminée — vérifiez les logs</span>';
+          statusEl.innerHTML = '<span style="color:#4caf50;">' + escHtml(_P.sync_done) + '</span>';
           setTimeout(() => { statusEl.textContent = ''; }, 4000);
         } else {
-          showError(data.error || 'Erreur sync');
+          showError(data.error || _P.sync_error);
         }
       })
-      .catch(() => { btn.disabled = false; btn.innerHTML = '↻ Sync'; });
+      .catch(() => { btn.disabled = false; btn.textContent = _P.sync_btn; });
   });
 
   // ── Import depuis Plex ────────────────────────────────────────────────────
@@ -1452,7 +1472,7 @@
           });
         })
         .catch(() => {
-          importPlexList.innerHTML = `<p class="pl-muted" style="padding:.5rem .75rem;">Erreur réseau.</p>`;
+          importPlexList.innerHTML = `<p class="pl-muted" style="padding:.5rem .75rem;">${I18N.network_error}.</p>`;
         });
     }
   });
@@ -1507,7 +1527,7 @@
           });
         })
         .catch(() => {
-          importDefaultsList.innerHTML = `<p class="pl-muted" style="padding:.5rem .75rem;">Erreur réseau.</p>`;
+          importDefaultsList.innerHTML = `<p class="pl-muted" style="padding:.5rem .75rem;">${I18N.network_error}.</p>`;
         });
     }
   });
