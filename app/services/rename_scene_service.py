@@ -337,9 +337,11 @@ def get_media_info(filepath):
             # Certains masters UHD (ex. Apple TV+) sont livrés en 2.00:1 (3840x1920)
             # plutôt qu'en 16:9 (3840x2160) : se fier à la seule hauteur les ferait
             # passer pour du 1080p alors que la largeur est bien de la 4K.
+            # Même logique pour les films scope (2.40:1) : 1920x800 = 1080p,
+            # 1280x536 = 720p — la hauteur seule les déclasserait d'un palier.
             if   h >= 2160 or w >= 3200: info["resolution"] = "2160p"
-            elif h >= 1080: info["resolution"] = "1080p"
-            elif h >= 720:  info["resolution"] = "720p"
+            elif h >= 1080 or w >= 1800: info["resolution"] = "1080p"
+            elif h >= 720  or w >= 1200: info["resolution"] = "720p"
             elif h >= 576:  info["resolution"] = "576p"
             elif h >= 480:  info["resolution"] = "480p"
             else:           info["resolution"] = f"{h}p"
