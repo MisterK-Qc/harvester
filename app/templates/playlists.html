@@ -266,6 +266,7 @@
     back: {{ t("playlist.back") | tojson }},
     newly: {{ t("playlist.newly_available") | tojson }},
     pushed: {{ t("playlist.auto_pushed") | tojson }},
+    rechecking: {{ t("playlist.rechecking") | tojson }},
   };
   const previewBtn = document.getElementById('pl-preview-btn');
   const scratchBtn = document.getElementById('pl-scratch-btn');
@@ -1320,12 +1321,7 @@
                 urlInput.value  = data.trakt_url || '';
                 renderAll(false);
                 pushBtn.style.display = _items.some(i => i.available) ? '' : 'none';
-                if (data.newly_available > 0) {
-                  const pushMsg = data.auto_pushed ? _P.pushed : '';
-                  statusEl.innerHTML = `<span style="color:#4caf50;">${escHtml(i18nFmt(_P.newly, { count: data.newly_available, push: pushMsg }))}</span>`;
-                  setTimeout(() => { statusEl.textContent = ''; }, 5000);
-                  loadSavedPlaylists();
-                }
+                if (data.pending > 0) recheckSavedPlaylist(pid, data.name, data.pending);
               })
               .catch(() => { btn.disabled = false; btn.textContent = '{{ t("playlist.load_btn") }}'; });
           });
@@ -1342,6 +1338,39 @@
         });
       })
       .catch(() => {});
+  }
+
+  // Re-vérifie dans Plex les éléments en attente d'une playlist chargée,
+  // sans bloquer l'affichage (le scan de la bibliothèque peut être long).
+  function recheckSavedPlaylist(pid, name, pending) {
+    statusEl.innerHTML = `<span class="pl-muted"><span class="pl-spinner" style="width:12px;height:12px;margin:0 4px 0 0;"></span>${escHtml(i18nFmt(_P.rechecking, { count: pending }))}</span>`;
+    fetch(`/playlists/recheck/${pid}`, { method: 'POST' })
+      .then(r => r.json())
+      .then(data => {
+        // L'utilisateur a pu charger une autre liste entre-temps
+        if (_listName !== name) return;
+        statusEl.textContent = '';
+        if (!data.ok || !(data.newly_available > 0)) return;
+        const byIdentity = it => `${it.type}|${it.tmdb_id || ''}|${it.title}|${it.year || ''}|${it.season || ''}|${it.episode_num || ''}`;
+        const found = new Map(
+          (data.items || []).filter(it => it.plex_key).map(it => [byIdentity(it), it])
+        );
+        _items.forEach(item => {
+          if (item.key) return;
+          const it = found.get(byIdentity(item));
+          if (!it) return;
+          item.key        = it.plex_key;
+          item.plex_title = it.plex_title || item.plex_title;
+          item.available  = true;
+        });
+        renderAll(false);
+        pushBtn.style.display = _items.some(i => i.available) ? '' : 'none';
+        const pushMsg = data.auto_pushed ? _P.pushed : '';
+        statusEl.innerHTML = `<span style="color:#4caf50;">${escHtml(i18nFmt(_P.newly, { count: data.newly_available, push: pushMsg }))}</span>`;
+        setTimeout(() => { statusEl.textContent = ''; }, 5000);
+        loadSavedPlaylists();
+      })
+      .catch(() => { if (_listName === name) statusEl.textContent = ''; });
   }
 
   // ── UTILITAIRES ───────────────────────────────────────────────────────────

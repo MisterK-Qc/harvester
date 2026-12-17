@@ -1,3 +1,6 @@
+import threading
+import time
+
 from flask import Blueprint, render_template, request, session, redirect, url_for, jsonify, current_app
 
 from ..services.config_service import load_config
@@ -326,8 +329,61 @@ def save_playlist():
 @playlist_bp.route("/load/<pid>", methods=["GET"])
 def load_playlist(pid):
     """
-    Charge une playlist sauvegardée et re-vérifie la disponibilité Plex
-    des items marqués comme non disponibles (placeholders).
+    Charge une playlist sauvegardée telle quelle (aucun appel Plex), pour que
+    l'affichage soit immédiat. La re-vérification des placeholders se fait
+    ensuite via POST /playlists/recheck/<pid>.
+    """
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+
+    playlist = get_playlist(pid)
+    if not playlist:
+        return jsonify({"ok": False, "error": tr("msg.playlist_not_found")}), 404
+
+    items = [dict(it) for it in playlist.get("items", [])]
+    return jsonify({
+        "ok":        True,
+        "id":        pid,
+        "name":      playlist["name"],
+        "trakt_url": playlist.get("trakt_url", ""),
+        "source":    playlist.get("source", ""),
+        "items":     items,
+        "pending":   sum(1 for it in items if not it.get("plex_key")),
+    })
+
+
+# Playlists dont une re-vérification est en cours (évite les doublons si
+# l'utilisateur clique plusieurs fois sur « Charger »).
+_recheck_in_progress: set = set()
+_recheck_lock = threading.Lock()
+
+
+def _push_playlist_background(app, plex, name: str, items: list, newly: int) -> None:
+    """Recrée la playlist Plex (et son partage) hors de la requête HTTP."""
+    with app.app_context():
+        try:
+            plex_items = []
+            for it in items:
+                if not (it.get("plex_key") and it.get("available") and it.get("checked", True)):
+                    continue
+                obj = plex.fetchItem(int(it["plex_key"]))
+                plex_items.extend(obj.episodes() if obj.type == "season" else [obj])
+            if plex_items:
+                create_or_update_playlist(plex, name, plex_items)
+                app.logger.info(
+                    "[PLAYLIST] Auto-push '%s' : %d nouveaux, %d total",
+                    name, newly, len(plex_items),
+                )
+        except Exception:
+            app.logger.exception("[PLAYLIST] Erreur auto-push '%s'", name)
+
+
+@playlist_bp.route("/recheck/<pid>", methods=["POST"])
+def recheck_playlist(pid):
+    """
+    Re-vérifie la disponibilité Plex des items non disponibles (placeholders)
+    d'une playlist sauvegardée. Si de nouveaux items sont trouvés, la playlist
+    est sauvegardée et le push vers Plex est lancé en arrière-plan.
     """
     if not session.get("logged_in"):
         return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
@@ -338,84 +394,86 @@ def load_playlist(pid):
 
     plex_token = get_plex_token()
     items = [dict(it) for it in playlist.get("items", [])]
-    newly_available = 0
-
     placeholders = [it for it in items if not it.get("plex_key")]
-    if placeholders and plex_token:
-        try:
-            plex        = _get_local_server(plex_token)
-            # Ne scanner que les sections pertinentes pour les placeholders
-            ph_types    = {it.get("type", "movie") for it in placeholders}
-            sec_types   = set()
-            if ph_types & {"movie"}:
-                sec_types.add("movie")
-            if ph_types & {"show", "episode", "season"}:
-                sec_types.add("show")
-            guid_index  = _build_guid_index(plex, sec_types or None)
+    if not placeholders or not plex_token:
+        return jsonify({"ok": True, "id": pid, "items": items,
+                        "newly_available": 0, "auto_pushed": False})
 
-            for it in items:
-                if it.get("plex_key"):
-                    continue
-                media_type = it.get("type", "movie")
-                plex_item  = None
+    with _recheck_lock:
+        if pid in _recheck_in_progress:
+            return jsonify({"ok": True, "id": pid, "busy": True, "items": items,
+                            "newly_available": 0, "auto_pushed": False})
+        _recheck_in_progress.add(pid)
 
-                if media_type == "episode":
-                    plex_item = _find_episode(plex, it, guid_index)
-                elif media_type == "season":
-                    plex_item = _find_season(plex, it, guid_index)
-                else:
-                    plex_item = _guid_lookup(
-                        guid_index,
-                        tmdb_id=it.get("tmdb_id"),
-                        imdb_id=it.get("imdb_id"),
-                        tvdb_id=it.get("tvdb_id"),
+    newly_available = 0
+    plex = None
+    t0 = time.monotonic()
+    try:
+        plex = _get_local_server(plex_token)
+        # Ne scanner que les sections pertinentes pour les placeholders
+        ph_types  = {it.get("type", "movie") for it in placeholders}
+        sec_types = set()
+        if ph_types & {"movie"}:
+            sec_types.add("movie")
+        if ph_types & {"show", "episode", "season"}:
+            sec_types.add("show")
+        guid_index = _build_guid_index(plex, sec_types or None)
+
+        for it in items:
+            if it.get("plex_key"):
+                continue
+            media_type = it.get("type", "movie")
+            if media_type == "episode":
+                plex_item = _find_episode(plex, it, guid_index)
+            elif media_type == "season":
+                plex_item = _find_season(plex, it, guid_index)
+            else:
+                plex_item = _guid_lookup(
+                    guid_index,
+                    tmdb_id=it.get("tmdb_id"),
+                    imdb_id=it.get("imdb_id"),
+                    tvdb_id=it.get("tvdb_id"),
+                )
+                if not plex_item:
+                    plex_item = _find_by_title(
+                        plex,
+                        title=it.get("title", ""),
+                        year=it.get("year"),
+                        media_type=media_type,
                     )
-                    if not plex_item:
-                        plex_item = _find_by_title(
-                            plex,
-                            title=it.get("title", ""),
-                            year=it.get("year"),
-                            media_type=media_type,
-                        )
 
-                if plex_item:
-                    it["plex_key"]   = str(plex_item.ratingKey)
-                    it["plex_title"] = plex_item.title
-                    it["available"]  = True
-                    newly_available += 1
+            if plex_item:
+                it["plex_key"]   = str(plex_item.ratingKey)
+                it["plex_title"] = plex_item.title
+                it["available"]  = True
+                newly_available += 1
+    except Exception:
+        current_app.logger.exception("[PLAYLIST] Erreur re-check '%s'", playlist["name"])
+    finally:
+        with _recheck_lock:
+            _recheck_in_progress.discard(pid)
 
-        except Exception:
-            current_app.logger.exception("[PLAYLIST] Erreur re-check load")
+    current_app.logger.info(
+        "[PLAYLIST] Re-check '%s' : %d/%d placeholder(s) résolu(s) en %.1fs",
+        playlist["name"], newly_available, len(placeholders), time.monotonic() - t0,
+    )
 
     auto_pushed = False
     if newly_available:
-        upsert_playlist(playlist["name"], playlist.get("trakt_url", ""), items)
-        # Push automatique vers Plex quand de nouveaux items deviennent disponibles
-        try:
-            plex_keys  = [
-                it["plex_key"] for it in items
-                if it.get("plex_key") and it.get("available") and it.get("checked", True)
-            ]
-            plex_items = []
-            for k in plex_keys:
-                obj = plex.fetchItem(int(k))
-                plex_items.extend(obj.episodes() if obj.type == "season" else [obj])
-            if plex_items:
-                create_or_update_playlist(plex, playlist["name"], plex_items)
-                auto_pushed = True
-                current_app.logger.info(
-                    "[PLAYLIST] Auto-push '%s' : %d nouveaux, %d total",
-                    playlist["name"], newly_available, len(plex_items),
-                )
-        except Exception:
-            current_app.logger.exception("[PLAYLIST] Erreur auto-push load")
+        upsert_playlist(playlist["name"], playlist.get("trakt_url", ""), items,
+                        source=playlist.get("source", ""))
+        threading.Thread(
+            target=_push_playlist_background,
+            args=(current_app._get_current_object(), plex, playlist["name"],
+                  items, newly_available),
+            daemon=True,
+            name=f"playlist-push-{pid}",
+        ).start()
+        auto_pushed = True
 
     return jsonify({
         "ok":              True,
         "id":              pid,
-        "name":            playlist["name"],
-        "trakt_url":       playlist.get("trakt_url", ""),
-        "source":          playlist.get("source", ""),
         "items":           items,
         "newly_available": newly_available,
         "auto_pushed":     auto_pushed,

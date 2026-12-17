@@ -571,6 +571,7 @@
   "playlist.back": "← Retour",
   "playlist.newly_available": "✅ {count} nouveau(x) disponible(s){push} !",
   "playlist.auto_pushed": " — playlist Plex mise à jour",
+  "playlist.rechecking": "Vérification dans Plex de {count} élément(s) en attente…",
 
   "tools.nav_streaming": "🏷️ Étiquettes streaming",
   "tools.nav_rename": "✏️ Rename Scene",
