@@ -909,6 +909,120 @@ def run_command_cancelable(cmd, job_id, active_processes, cancel_flags, progress
             if active_processes.get(job_id) is proc:
                 active_processes.pop(job_id, None)
 
+def _parse_hms(value: str) -> Optional[float]:
+    """'00:43:12.799000000' → 2592.799 (tag DURATION Matroska)."""
+    try:
+        h, m, s = (value or "").split(":")
+        return int(h) * 3600 + int(m) * 60 + float(s)
+    except (ValueError, AttributeError):
+        return None
+
+
+# Marge tolérée entre la fin de la vidéo et le dernier sous-titre (génériques, arrondis).
+_SUB_END_MARGIN_S = 30.0
+_MAX_HOUR_SHIFT = 10
+
+
+def detect_subtitle_offsets(src_file: str) -> Tuple[Dict[int, int], List[str]]:
+    """Repère les pistes de sous-titres décalées d'un nombre entier d'heures.
+
+    Cas typique : SRT tiré d'une source broadcast dont les timecodes commencent
+    à 01:00:00 — toute la piste est à +1 h, après la fin de la vidéo. mkvmerge
+    recopie fidèlement ces horodatages, la durée du conteneur double et Plex ne
+    marque jamais l'épisode comme vu.
+
+    Retourne ({rang_sous_titre: délai_ms}, [avertissements]). Le rang est la
+    position de la piste parmi les sous-titres (0 = premier), pour la faire
+    correspondre aux pistes « subtitles » de mkvmerge -J indépendamment du
+    conteneur source. Ne lève jamais : en cas d'échec, ({}, []).
+    """
+    try:
+        res = subprocess.run(
+            ["ffprobe", "-v", "error",
+             "-show_entries", "stream=index,codec_type,duration:stream_tags=DURATION:stream_disposition=attached_pic",
+             "-of", "json", src_file],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        streams = json.loads(res.stdout or "{}").get("streams", [])
+    except Exception as e:
+        logging.getLogger(__name__).warning("[MKV] ffprobe streams failed for %s: %s", src_file, e)
+        return {}, []
+
+    def _stream_duration(s) -> Optional[float]:
+        try:
+            if s.get("duration"):
+                return float(s["duration"])
+        except (TypeError, ValueError):
+            pass
+        return _parse_hms((s.get("tags") or {}).get("DURATION", ""))
+
+    media_dur = None
+    for kind in ("video", "audio"):
+        for s in streams:
+            if s.get("codec_type") != kind or (s.get("disposition") or {}).get("attached_pic"):
+                continue
+            d = _stream_duration(s)
+            if d:
+                media_dur = d
+                break
+        if media_dur:
+            break
+
+    sub_indexes = [s["index"] for s in streams if s.get("codec_type") == "subtitle"]
+    if not media_dur or not sub_indexes:
+        return {}, []
+
+    try:
+        res = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "s",
+             "-show_entries", "packet=stream_index,pts_time,duration_time",
+             "-of", "csv=p=0", src_file],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
+        )
+    except Exception as e:
+        logging.getLogger(__name__).warning("[MKV] ffprobe packets failed for %s: %s", src_file, e)
+        return {}, []
+
+    spans: Dict[int, List[float]] = {}  # index → [premier début, dernière fin]
+    for line in res.stdout.splitlines():
+        parts = line.strip().split(",")
+        if len(parts) < 2:
+            continue
+        try:
+            idx = int(parts[0])
+            start = float(parts[1])
+            end = start + (float(parts[2]) if len(parts) > 2 and parts[2] not in ("", "N/A") else 0.0)
+        except ValueError:
+            continue
+        span = spans.setdefault(idx, [start, end])
+        span[0] = min(span[0], start)
+        span[1] = max(span[1], end)
+
+    offsets: Dict[int, int] = {}
+    warnings: List[str] = []
+    limit = media_dur + _SUB_END_MARGIN_S
+    for rank, idx in enumerate(sub_indexes):
+        span = spans.get(idx)
+        if not span or span[1] <= limit:
+            continue
+        first, last = span
+        shift_h = next(
+            (h for h in range(1, _MAX_HOUR_SHIFT + 1)
+             if first - h * 3600 >= 0 and last - h * 3600 <= limit),
+            None,
+        )
+        if shift_h:
+            offsets[rank] = -shift_h * 3600 * 1000
+            warnings.append(
+                f"subtitle stream {idx}: {first:.0f}s->{last:.0f}s vs media {media_dur:.0f}s, shifted -{shift_h}h"
+            )
+        else:
+            warnings.append(
+                f"subtitle stream {idx}: ends at {last:.0f}s, beyond media {media_dur:.0f}s (no whole-hour fix)"
+            )
+    return offsets, warnings
+
+
 def remux_file(
     src_file: str,
     dst_file: str,
@@ -964,8 +1078,20 @@ def remux_file(
         meta = probe_tracks(src_file, mkvmerge_path)
         target_track = choose_audio_track(meta)
 
+        # Sous-titres décalés d'heures entières (SRT broadcast à 01:00:00) :
+        # recalés via --sync, sinon la durée du conteneur est gonflée.
+        sub_offsets, sub_warnings = detect_subtitle_offsets(safe_src)
+        for w in sub_warnings:
+            logging.getLogger(__name__).warning("[MKV] %s | %s", os.path.basename(src_file), w)
+        sync_args: List[str] = []
+        if sub_offsets:
+            src_subs = [t for t in meta.get("tracks", []) if t.get("type") == "subtitles"]
+            for rank, delay_ms in sub_offsets.items():
+                if rank < len(src_subs) and src_subs[rank].get("id") is not None:
+                    sync_args += ["--sync", f"{src_subs[rank]['id']}:{delay_ms}"]
+
         # Remux complet: on garde toutes les pistes
-        cmd = [mkvmerge_path, "-o", safe_dst, safe_src]
+        cmd = [mkvmerge_path, "-o", safe_dst, *sync_args, safe_src]
         _run(cmd, cb=progress_callback)
 
         remuxed_meta = probe_tracks(dst_file, mkvmerge_path)
