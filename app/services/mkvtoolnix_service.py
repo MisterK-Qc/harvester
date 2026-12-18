@@ -1229,14 +1229,14 @@ def remux_file(
                     pass
 
         # Désactiver les sous-titres par défaut sans toucher au forced
-        for st in remuxed_subs:
-            tid = st.get("id")
-            if tid is not None:
-                _run([
-                    mkvpropedit_path, safe_dst,
-                    "--edit", f"track:{tid}",
-                    "--set", "flag-default=0"
-                ])
+        # track:sN = N-ième piste de sous-titres (base 1). L'id mkvmerge -J est
+        # en base 0 sur toutes les pistes : track:{id} visait la piste précédente.
+        for idx, _st in enumerate(remuxed_subs, start=1):
+            _run([
+                mkvpropedit_path, safe_dst,
+                "--edit", f"track:s{idx}",
+                "--set", "flag-default=0"
+            ])
 
         # Appliquer les overrides de langue utilisateur
         if language_overrides:
