@@ -2256,7 +2256,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                     # Vitesse corrigée, retard initial ou manques : piste réencodée,
                     # continue dès 0 s (silence encodé là où la source n'a rien).
                     rendered = tmp / f"render_{lang}.mka"
-                    if not _render_edl_audio(vinfo, positions, speed, edl, ref_end + 5.0,
+                    # Rendu arrêté à la dernière image : la durée du fichier reste celle de la vidéo.
+                    if not _render_edl_audio(vinfo, positions, speed, edl, ref_end,
                                              rendered, tmp):
                         _log(tr("log.ma_fix_failed", lang=lang.upper()))
                         return False
