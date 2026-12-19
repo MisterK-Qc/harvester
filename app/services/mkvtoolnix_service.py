@@ -829,24 +829,11 @@ def probe_tracks(src_file: str, mkvmerge_path: str) -> Dict:
     return json.loads(result.stdout)
 
 def choose_audio_track(meta: Dict) -> Optional[Dict]:
-
+    """Piste audio à mettre par défaut selon DEFAULT_AUDIO_PRIORITY (page Config)."""
+    from app.services.audio_default_service import choose_default, get_priority
     audio_tracks = [t for t in meta.get("tracks", []) if t.get("type") == "audio"]
-
-    for t in audio_tracks:
-        props = t.get("properties", {}) or {}
-        lang_ietf = (props.get("language_ietf") or "").lower()
-        tname_l = (props.get("track_name") or "").lower()
-        if "fr-ca" in lang_ietf or "fr_ca" in lang_ietf or _name_indicates_fr_ca(tname_l):
-            return t
-
-    for t in audio_tracks:
-        props = t.get("properties", {}) or {}
-        lang_ietf = (props.get("language_ietf") or "").lower()
-        lang_raw = (props.get("language") or "").lower()
-        if lang_ietf.startswith("fr") or lang_raw.startswith("fr"):
-            return t
-
-    return None
+    idx = choose_default([t.get("properties", {}) or {} for t in audio_tracks], get_priority())
+    return audio_tracks[idx] if idx is not None else None
 
 def run_command_cancelable(cmd, job_id, active_processes, cancel_flags, progress_lock, progress_callback=None):
     proc = subprocess.Popen(
@@ -1112,35 +1099,18 @@ def remux_file(
                     selected_remuxed_track = rt
                     break
 
-            # Fallback sur le type de piste recherché
+            # Repli : le remux garde toutes les pistes dans le même ordre,
+            # on retrouve donc la piste choisie par sa position.
             if not selected_remuxed_track:
-                target_is_fr_ca = (
-                    "fr-ca" in target_lang_ietf or
-                    target_lang in {"fr-ca", "fra-ca", "fre-ca"} or
-                    _name_indicates_fr_ca(target_name_l)
-                )
+                src_audio = [t for t in meta.get("tracks", []) if t.get("type") == "audio"]
+                pos = next((i for i, t in enumerate(src_audio) if t.get("id") == target_track.get("id")), None)
+                if pos is not None and pos < len(remuxed_audio_tracks):
+                    selected_remuxed_track = remuxed_audio_tracks[pos]
 
-                for rt in remuxed_audio_tracks:
-                    rp = rt.get("properties", {}) or {}
-                    r_name_l = (rp.get("track_name") or "").lower()
-                    r_lang_ietf = (rp.get("language_ietf") or "").lower()
-                    r_lang = (rp.get("language") or "").lower()
-
-                    if target_is_fr_ca:
-                        if (
-                            "fr-ca" in r_lang_ietf or
-                            r_lang in {"fr-ca", "fra-ca", "fre-ca"} or
-                            _name_indicates_fr_ca(r_name_l)
-                        ):
-                            selected_remuxed_track = rt
-                            break
-                    else:
-                        if r_lang_ietf.startswith("fr") or r_lang.startswith("fr"):
-                            selected_remuxed_track = rt
-                            break
-
-        # Fallback intelligent si aucune piste FR / FR-CA trouvée
-        if not selected_remuxed_track and remuxed_audio_tracks:
+        # Fallback : 1re piste audio si aucune langue de la liste n'est présente
+        # (liste vide dans la config = aucune piste par défaut voulue).
+        from app.services.audio_default_service import get_priority
+        if not selected_remuxed_track and remuxed_audio_tracks and get_priority():
             selected_remuxed_track = remuxed_audio_tracks[0]
             try:
                 current_app.logger.warning(

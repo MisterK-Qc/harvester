@@ -538,14 +538,25 @@
         </div>
         <p class="muted" style="margin:.3rem 0 0; font-size:.82rem;">{{ t("config.plex_path_hint") }}</p>
         <div class="row-inline">
-          <div style="flex:1">
-            <label for="default_audio_lang">{{ t("config.mkvtoolnix_default_audio") }}</label>
-            <select id="default_audio_lang" name="default_audio_lang">
-              {% set dal = config.get('DEFAULT_AUDIO_LANG','fr-CA') %}
-              <option value="fr-CA" {% if dal == 'fr-CA' %}selected{% endif %}>{{ t("config.lang_fr_ca") }} (fr-CA)</option>
-              <option value="fr"    {% if dal == 'fr'    %}selected{% endif %}>{{ t("config.lang_fr") }} (fr)</option>
-              <option value="en"    {% if dal == 'en'    %}selected{% endif %}>{{ t("config.lang_en") }} (en)</option>
-            </select>
+          <div style="flex:2">
+            <label>{{ t("config.audio_priority") }}</label>
+            {% set prio = config.get('DEFAULT_AUDIO_PRIORITY', ['fr-CA','fr-FR','en','original']) %}
+            {% set tokens = [('fr-CA','config.prio_fr_ca'),('fr-FR','config.prio_fr_fr'),('en','config.lang_en'),
+                             ('es','config.prio_es'),('de','config.prio_de'),('it','config.prio_it'),
+                             ('pt','config.prio_pt'),('ja','config.prio_ja'),('ko','config.prio_ko'),
+                             ('zh','config.prio_zh'),('original','config.prio_original')] %}
+            <div style="display:flex; gap:.4rem; flex-wrap:wrap;">
+              {% for n in range(4) %}
+              {% set cur = prio[n] if prio|length > n else '' %}
+              <select name="default_audio_priority[]" aria-label="{{ t('config.audio_prio_n', n=n+1) }}" title="{{ t('config.audio_prio_n', n=n+1) }}" style="flex:1; min-width:9rem;">
+                <option value="" {% if not cur %}selected{% endif %}>{{ n+1 }}. —</option>
+                {% for val, key in tokens %}
+                <option value="{{ val }}" {% if cur == val %}selected{% endif %}>{{ n+1 }}. {{ t(key) }}</option>
+                {% endfor %}
+              </select>
+              {% endfor %}
+            </div>
+            <p class="muted" style="margin:.3rem 0 0; font-size:.82rem;">{{ t("config.audio_priority_hint") }}</p>
           </div>
           <div style="flex:1">
             <label for="default_subtitle_lang">{{ t("config.mkvtoolnix_default_subtitle") }}</label>

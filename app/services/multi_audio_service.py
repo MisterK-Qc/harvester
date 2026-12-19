@@ -6,6 +6,7 @@ Utilise ffmpeg + alass. Supporte N langues simultanées.
 """
 
 from app.i18n import tr
+from app.services.audio_default_service import choose_default, get_priority
 from app.services.mkvtoolnix_service import _parse_hms, detect_subtitle_offsets
 import json
 import logging
@@ -1279,9 +1280,11 @@ def _mux_multi_audio(
     ref_subs = [t for t in ref_tracks if t.get("type") == "subtitles"]
     ref_audio_tid = ref_audio[0]["id"] if ref_audio else 1
 
-    # Aucune piste audio par défaut : Plex choisit selon la langue préférée du
-    # compte. Sans drapeau explicite, chaque source gardait le sien (deux
-    # pistes « par défaut » dans le même fichier).
+    # Une seule piste audio par défaut, choisie selon l'ordre de priorité de la
+    # config (DEFAULT_AUDIO_PRIORITY). Sans drapeau explicite, chaque source
+    # gardait le sien (deux pistes « par défaut » dans le même fichier).
+    # Les drapeaux sont posés à la fin, une fois toutes les pistes connues.
+    default_slots = []  # (index dans cmd, track id, propriétés pour le choix)
 
     ref_video_end, _ = _stream_durations(ref_video.path)
     ref_video_end = ref_video_end or ref_video.duration
@@ -1294,7 +1297,11 @@ def _mux_multi_audio(
         "--language", f"{ref_audio_tid}:{ref_lang_code}",
     ]
     for t in ref_audio:
-        cmd += ["--default-track-flag", f"{t['id']}:no"]
+        props = dict(t.get("properties") or {})
+        if t["id"] == ref_audio_tid:
+            props["language"], props["language_ietf"] = ref_lang_code, ""
+        cmd += ["--default-track-flag", ""]
+        default_slots.append((len(cmd) - 1, t["id"], props))
     if ref_subs:
         cmd += _subtitle_sync_args(ref_video.path, ref_subs, 0)
     cmd.append(str(ref_video.path))
@@ -1356,7 +1363,11 @@ def _mux_multi_audio(
             cmd += ["--audio-tracks", str(audio_tid)] + no_extras
             cmd += sub_args or ["--no-subtitles"]
 
-        cmd += ["--default-track-flag", f"{audio_tid}:no"]
+        src_audio = next((t for t in src_tracks if t.get("id") == sec_audio_tid), {})
+        props = dict(src_audio.get("properties") or {})
+        props["language"], props["language_ietf"] = sec_lang_code, ""
+        cmd += ["--default-track-flag", ""]
+        default_slots.append((len(cmd) - 1, audio_tid, props))
         cmd.extend(["--language", f"{audio_tid}:{sec_lang_code}"])
         cmd.extend(["--track-name", f"{audio_tid}:{sec_name}"])
         if delay_ms:
@@ -1379,6 +1390,13 @@ def _mux_multi_audio(
         if props.get("track_name"):
             cmd += ["--track-name", f"0:{props['track_name']}"]
         cmd.append(str(sub_file))
+
+    chosen = choose_default([p for _, _, p in default_slots], get_priority())
+    for k, (idx, tid, props) in enumerate(default_slots):
+        cmd[idx] = f"{tid}:{'yes' if k == chosen else 'no'}"
+    if chosen is not None:
+        props = default_slots[chosen][2]
+        _log(tr("log.ma_default_audio", lang=props.get("track_name") or props.get("language") or "?"))
 
     tags_file = None
     if mark_custom:

@@ -23,6 +23,7 @@ DEFAULT_CONFIG = {
     "PLEX_PATH_FROM": "",
     "PLEX_PATH_TO": "",
     "DEFAULT_AUDIO_LANG": "fr-CA",
+    "DEFAULT_AUDIO_PRIORITY": ["fr-CA", "fr-FR", "en", "original"],
     "DEFAULT_SUBTITLE_LANG": "fr-CA",
 
     "MKV_SOURCE_DIRS": [],
@@ -170,6 +171,8 @@ def normalize_config(raw: dict | None) -> dict:
     cfg["PLEX_PATH_FROM"] = str(raw.get("PLEX_PATH_FROM", "") or "").strip()
     cfg["PLEX_PATH_TO"] = str(raw.get("PLEX_PATH_TO", "") or "").strip()
     cfg["DEFAULT_AUDIO_LANG"] = str(raw.get("DEFAULT_AUDIO_LANG", cfg["DEFAULT_AUDIO_LANG"]) or "fr-CA")
+    from .audio_default_service import get_priority
+    cfg["DEFAULT_AUDIO_PRIORITY"] = get_priority(raw)
     _dsl = raw.get("DEFAULT_SUBTITLE_LANG", cfg["DEFAULT_SUBTITLE_LANG"])
     cfg["DEFAULT_SUBTITLE_LANG"] = str(_dsl) if _dsl is not None else "fr-CA"
 
@@ -358,7 +361,9 @@ def build_config_from_form(form) -> dict:
         "MKVTOOLNIX_BIN": form.get("mkvtoolnix_bin", ""),
         "PLEX_PATH_FROM": form.get("plex_path_from", ""),
         "PLEX_PATH_TO": form.get("plex_path_to", ""),
-        "DEFAULT_AUDIO_LANG": form.get("default_audio_lang", "fr-CA"),
+        "DEFAULT_AUDIO_PRIORITY": list(dict.fromkeys(
+            v for v in form.getlist("default_audio_priority[]") if v.strip()
+        )),
         "DEFAULT_SUBTITLE_LANG": form.get("default_subtitle_lang", "fr-CA"),
 
         "MKV_SOURCE_DIRS": [
