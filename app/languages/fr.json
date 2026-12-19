@@ -988,6 +988,11 @@
   "log.ma_forced": " [forcé]",
   "log.sl_source_title_year": "TMDb (titre+année)",
   "log.ma_track_synced": "{name} (synchro)",
+  "log.ma_ref_truncated": "  ❌ Référence tronquée : l'image s'arrête à {video} pour {audio} d'audio — fichier à retélécharger, fusion annulée",
+  "log.ma_sec_trimmed": "  ✂️ {lang} : {cut} s d'audio après la fin de l'image, coupés",
+  "log.ma_sub_warning": "  ⚠️ Sous-titres de {name} : {detail}",
+  "log.ma_default_audio": "  🔊 Piste audio par défaut : {lang}",
+  "log.ma_output_too_long": "  ⚠️ Durée du fichier ({container}) supérieure à l'image ({video}) : Plex risque de ne jamais le marquer comme vu",
   "log.rn_custom_audio": "  🎛️ Audio custom : piste ajoutée par Multi Audio Merger → « Custom »",
 
   "genre.action": "Action",

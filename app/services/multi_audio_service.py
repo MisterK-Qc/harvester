@@ -6,6 +6,7 @@ Utilise ffmpeg + alass. Supporte N langues simultanées.
 """
 
 from app.i18n import tr
+from app.services.mkvtoolnix_service import _parse_hms, detect_subtitle_offsets
 import json
 import logging
 import os
@@ -1148,20 +1149,117 @@ def _correct_audio_speed(sec_path: Path, output_path: Path,
         return False
 
 
-def _get_audio_track_id(path: Path) -> int:
-    """Retourne le track ID mkvmerge de la première piste audio (défaut : 1)."""
+def _mkv_tracks(path: Path) -> list:
+    """Pistes vues par mkvmerge -J (indépendant de la langue de mkvmerge)."""
     try:
         result = subprocess.run(
-            ["mkvmerge", "-i", str(path)],
-            capture_output=True, text=True, timeout=30,
+            ["mkvmerge", "-J", str(path)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
         )
-        for line in result.stdout.splitlines():
-            m = re.match(r"Track ID (\d+):.*audio", line, re.IGNORECASE)
-            if m:
-                return int(m.group(1))
+        return json.loads(result.stdout or "{}").get("tracks", []) or []
     except Exception:
-        pass
+        return []
+
+
+def _get_audio_track_id(path: Path) -> int:
+    """Retourne le track ID mkvmerge de la première piste audio (défaut : 1)."""
+    for t in _mkv_tracks(path):
+        if t.get("type") == "audio" and t.get("id") is not None:
+            return int(t["id"])
     return 1
+
+
+def _stream_durations(path: Path) -> tuple[float, float]:
+    """(durée de la 1re piste vidéo, durée de la plus longue piste audio), en s.
+
+    Lit la durée de chaque piste (tag DURATION Matroska ou durée du flux), pas
+    celle du conteneur : un sous-titre aberrant peut gonfler cette dernière
+    (ex. Grimm S03E12, conteneur de 23 h pour 43 min d'image). 0.0 si inconnu.
+    """
+    probe = _run_ffprobe(path)
+    video = audio = 0.0
+    for s in probe.get("streams", []):
+        if (s.get("disposition") or {}).get("attached_pic"):
+            continue
+        d = 0.0
+        try:
+            d = float(s.get("duration") or 0)
+        except (TypeError, ValueError):
+            pass
+        if not d:
+            d = _parse_hms((s.get("tags") or {}).get("DURATION", "")) or 0.0
+        if s.get("codec_type") == "video" and not video:
+            video = d
+        elif s.get("codec_type") == "audio":
+            audio = max(audio, d)
+    return video, audio
+
+
+# Tolérance entre la fin de l'image et celle des autres pistes (génériques, arrondis).
+_END_MARGIN_S = 30.0
+
+
+def _reference_is_truncated(ref: VideoInfo) -> Optional[tuple[float, float]]:
+    """(vidéo, audio) si l'image de la référence s'arrête bien avant son audio.
+
+    Cas vu en bibliothèque (Precure, Cardcaptor Sakura…) : fichier incomplet,
+    image arrêtée à 0:32 pour 24 min d'audio. Fusionner dessus donnerait un
+    fichier tout aussi cassé — et déplacerait les originaux.
+    """
+    video, audio = _stream_durations(ref.path)
+    if video and audio and audio - video > max(_END_MARGIN_S, audio * 0.05):
+        return video, audio
+    return None
+
+
+def _trim_audio(src: Path, track_id: int, end_sec: float, dst: Path) -> bool:
+    """Extrait la piste audio `track_id` de `src`, coupée à `end_sec` (temps source).
+
+    Un --split sur le fichier final ne coupe rien après la dernière image-clé ;
+    sur un fichier audio seul, la coupe tombe sur la trame audio.
+    """
+    cmd = ["mkvmerge", "-q", "-o", str(dst), "--no-video", "--no-subtitles",
+           "--no-chapters", "--no-attachments", "--no-global-tags",
+           "--audio-tracks", str(track_id),
+           "--split", f"parts:00:00:00-{_fmt_ts(end_sec)}", str(src)]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        return res.returncode < 2 and dst.exists()
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def _sub_key(track: dict) -> tuple:
+    p = track.get("properties", {}) or {}
+    return ((p.get("language") or "und").lower(), bool(p.get("forced_track")))
+
+
+def _subtitle_sync_args(path: Path, sub_tracks: list, delay_ms: int,
+                        keep_ids: Optional[set] = None) -> list:
+    """--sync pour les sous-titres : délai de l'audio + recalage d'heures entières.
+
+    Les SRT issus d'une source broadcast commencent parfois à 01:00:00 (12 Monkeys
+    S02 : piste FR forcée à +1 h, conteneur de 89 min pour 43 min d'image).
+    """
+    offsets, warnings = detect_subtitle_offsets(str(path))
+    for w in warnings:
+        _log(tr("log.ma_sub_warning", name=path.name, detail=w))
+    args = []
+    for rank, t in enumerate(sub_tracks):
+        tid = t.get("id")
+        if tid is None or (keep_ids is not None and tid not in keep_ids):
+            continue
+        total = delay_ms + offsets.get(rank, 0)
+        if total:
+            args += ["--sync", f"{tid}:{total}"]
+    return args
+
+
+def _fmt_ts(sec: float) -> str:
+    sec = max(sec, 0.0)
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    return f"{int(h):02d}:{int(m):02d}:{s:06.3f}"
 
 
 def _mux_multi_audio(
@@ -1175,7 +1273,20 @@ def _mux_multi_audio(
     Les fichiers secondaires sont les vidéos sources originales ; seul l'audio est mappé.
     """
     ref_lang_code = LANG_CODES.get(ref_lang, "und")
-    ref_audio_tid = _get_audio_track_id(ref_video.path)
+    ref_tracks = _mkv_tracks(ref_video.path)
+    ref_audio = [t for t in ref_tracks if t.get("type") == "audio" and t.get("id") is not None]
+    ref_subs = [t for t in ref_tracks if t.get("type") == "subtitles"]
+    ref_audio_tid = ref_audio[0]["id"] if ref_audio else 1
+
+    # Exactement une piste audio par défaut : la française si elle existe.
+    # Sans ça, chaque source garde son propre drapeau (deux pistes « par
+    # défaut », ou aucune) et le lecteur choisit au hasard.
+    all_langs = [ref_lang] + [lang for _, lang, _, _ in secondary_audios]
+    default_lang = "fr" if "fr" in all_langs else ref_lang
+    default_set = default_lang == ref_lang
+
+    ref_video_end, _ = _stream_durations(ref_video.path)
+    ref_video_end = ref_video_end or ref_video.duration
 
     # mkvmerge stocke le délai dans le header MKV (CodecDelay/TrackDelay),
     # contrairement à ffmpeg -itsoffset qui manipule les timestamps — Plex
@@ -1183,31 +1294,83 @@ def _mux_multi_audio(
     cmd = [
         "mkvmerge", "-o", str(output_path),
         "--language", f"{ref_audio_tid}:{ref_lang_code}",
-        str(ref_video.path),
     ]
+    for t in ref_audio:
+        is_default = default_set and t["id"] == ref_audio_tid
+        cmd += ["--default-track-flag", f"{t['id']}:{'yes' if is_default else 'no'}"]
+    if ref_subs:
+        cmd += _subtitle_sync_args(ref_video.path, ref_subs, 0)
+    cmd.append(str(ref_video.path))
+    present_subs = {_sub_key(t) for t in ref_subs}
 
     with _lock:
         mark_custom = bool(_state.get("mark_custom", True))
 
     VIDEO_EXTS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts"}
-    for sec_path, sec_lang, _, offset_sec in secondary_audios:
+    for n, (sec_path, sec_lang, _, offset_sec) in enumerate(secondary_audios):
         sec_lang_code = LANG_CODES.get(sec_lang, "und")
         sec_name = LANG_NAMES.get(sec_lang, sec_lang)
         if mark_custom:
             sec_name = tr("log.ma_track_synced", name=sec_name)
-        sec_audio_tid = _get_audio_track_id(sec_path)
+        # offset > 0 = secondaire en avance (content plus tôt dans le fichier)
+        #             → retarder de offset secondes dans le mux (+delay_ms)
+        # offset < 0 = secondaire en retard → avancer (–delay_ms = négatif = trim)
+        delay_ms = int(offset_sec * 1000) if abs(offset_sec) > 0.05 else 0
+        src_path = sec_path
+        src_tracks = _mkv_tracks(src_path)
+        sec_audio_tid = next((t["id"] for t in src_tracks
+                              if t.get("type") == "audio" and t.get("id") is not None), 1)
+        is_video_src = src_path.suffix.lower() in VIDEO_EXTS
+        no_extras = ["--no-chapters", "--no-attachments", "--no-global-tags"]
 
-        if sec_path.suffix.lower() in VIDEO_EXTS:
-            cmd.append("--no-video")
-        cmd.extend(["--language", f"{sec_audio_tid}:{sec_lang_code}"])
-        cmd.extend(["--track-name", f"{sec_audio_tid}:{sec_name}"])
-        if abs(offset_sec) > 0.05:
-            # offset > 0 = secondaire en avance (content plus tôt dans le fichier)
-            #             → retarder de offset secondes dans le mux (+delay_ms)
-            # offset < 0 = secondaire en retard → avancer (–delay_ms = négatif = trim)
-            delay_ms = int(offset_sec * 1000)
-            cmd.extend(["--sync", f"{sec_audio_tid}:{delay_ms}"])
-        cmd.append(str(sec_path))
+        # Sous-titres de la source secondaire : seulement ceux absents de la
+        # référence (langue + forcé), recalés du même délai que l'audio.
+        src_subs = [t for t in src_tracks if t.get("type") == "subtitles"]
+        keep = [t for t in src_subs if _sub_key(t) not in present_subs and t.get("id") is not None]
+        present_subs |= {_sub_key(t) for t in keep}
+        sub_args = []
+        if keep:
+            sub_args = (["--subtitle-tracks", ",".join(str(t["id"]) for t in keep)]
+                        + _subtitle_sync_args(src_path, src_subs, delay_ms, {t["id"] for t in keep}))
+
+        # Audio qui continuerait après la dernière image (autre montage, délai
+        # positif) : la durée du fichier s'allonge d'autant et Plex ne marque
+        # jamais l'épisode comme vu. On coupe l'audio à la fin de l'image.
+        trimmed = None
+        _, sec_audio_end = _stream_durations(src_path)
+        source_limit = ref_video_end - offset_sec
+        if ref_video_end and sec_audio_end and sec_audio_end - source_limit > _END_MARGIN_S:
+            candidate = output_path.parent / f"trim_{n}_{sec_lang}.mka"
+            if _trim_audio(src_path, sec_audio_tid, source_limit + 1.0, candidate):
+                _log(tr("log.ma_sec_trimmed", lang=sec_lang.upper(),
+                        cut=f"{sec_audio_end - source_limit:.0f}"))
+                trimmed = candidate
+
+        audio_path, audio_tid = src_path, sec_audio_tid
+        if trimmed:
+            audio_path = trimmed
+            audio_tid = next((t["id"] for t in _mkv_tracks(trimmed) if t.get("type") == "audio"), 0)
+            cmd += ["--no-subtitles"] + no_extras
+        else:
+            if is_video_src:
+                cmd.append("--no-video")
+            # Seule la piste audio choisie : les autres pistes audio de la
+            # source (ex. l'anglais d'une release MULTi) arrivaient sans --sync.
+            cmd += ["--audio-tracks", str(audio_tid)] + no_extras
+            cmd += sub_args or ["--no-subtitles"]
+
+        is_default = not default_set and sec_lang == default_lang
+        default_set = default_set or is_default
+        cmd += ["--default-track-flag", f"{audio_tid}:{'yes' if is_default else 'no'}"]
+        cmd.extend(["--language", f"{audio_tid}:{sec_lang_code}"])
+        cmd.extend(["--track-name", f"{audio_tid}:{sec_name}"])
+        if delay_ms:
+            cmd.extend(["--sync", f"{audio_tid}:{delay_ms}"])
+        cmd.append(str(audio_path))
+
+        if trimmed and sub_args:
+            # Les sous-titres gardés viennent du fichier d'origine.
+            cmd += ["--no-video", "--no-audio"] + no_extras + sub_args + [str(src_path)]
 
     tags_file = None
     if mark_custom:
@@ -1234,6 +1397,12 @@ def _mux_multi_audio(
         for line in result.stdout.splitlines():
             if any(k in line.lower() for k in ("warning", "error")):
                 _log(f"  ⚠️ mkvmerge: {line}")
+        _log(tr("log.ma_default_audio", lang=default_lang.upper()))
+        # Contrôle final : la durée annoncée doit suivre l'image.
+        container = float(_run_ffprobe(output_path).get("format", {}).get("duration", 0) or 0)
+        out_video, _ = _stream_durations(output_path)
+        if out_video and container - out_video > _END_MARGIN_S:
+            _log(tr("log.ma_output_too_long", container=_fmt_ts(container), video=_fmt_ts(out_video)))
         return True
     except subprocess.TimeoutExpired:
         _log("  ❌ mkvmerge timeout")
@@ -1306,6 +1475,11 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
     for lang, vinfo in sec_items.items():
         _log(tr("log.ma_secondary", lang=lang.upper(), path_name=vinfo.path.name))
         _log(tr("log.ma_duration_delta", v=f"{abs(ref.duration - vinfo.duration):.1f}"))
+
+    truncated = _reference_is_truncated(ref)
+    if truncated:
+        _log(tr("log.ma_ref_truncated", video=_fmt_ts(truncated[0]), audio=_fmt_ts(truncated[1])))
+        return False
 
     if dry_run:
         _log(tr("log.ma_dry_none"))
