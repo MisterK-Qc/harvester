@@ -1267,6 +1267,7 @@ def _mux_multi_audio(
     ref_lang: str,
     secondary_audios: list,  # [(video_path, lang, source_VideoInfo, offset_sec), ...]
     output_path: Path,
+    extra_subs: Optional[list] = None,  # [(fichier, propriétés mkvmerge -J), ...]
 ) -> bool:
     """Muxe via mkvmerge — le délai est stocké dans le header MKV (pas en timestamp).
       < 0 → -ss (avance, coupe le début)
@@ -1366,6 +1367,19 @@ def _mux_multi_audio(
             # Les sous-titres gardés viennent du fichier d'origine.
             cmd += ["--no-video", "--no-audio"] + no_extras + sub_args + [str(src_path)]
 
+    # Sous-titres déjà recalés à part (synchronisation par montage).
+    for sub_file, props in extra_subs or []:
+        key = _sub_key({"properties": props})
+        if key in present_subs:
+            continue
+        present_subs.add(key)
+        cmd += ["--language", f"0:{props.get('language') or 'und'}",
+                "--forced-display-flag", f"0:{'yes' if props.get('forced_track') else 'no'}",
+                "--default-track-flag", "0:no", "--sub-charset", "0:UTF-8"]
+        if props.get("track_name"):
+            cmd += ["--track-name", f"0:{props['track_name']}"]
+        cmd.append(str(sub_file))
+
     tags_file = None
     if mark_custom:
         # Tag global persistant : survit aux renommages, lisible par mediainfo.
@@ -1406,6 +1420,354 @@ def _mux_multi_audio(
                 os.unlink(tags_file)
             except OSError:
                 pass
+
+
+# ---------------------------------------------------------------------------
+# Synchronisation par montage (décalage constant par paliers)
+# ---------------------------------------------------------------------------
+#
+# Deux releases d'un même film diffèrent souvent par le montage plutôt que par
+# la vitesse : logo de plateforme au début, plans coupés ou ajoutés, images
+# perdues aux changements de bobine. Le décalage est alors constant par paliers
+# (Warlock 1989, Amazon vs VFF : −8,33 s au début, 7 sauts dont +4,84 s vers
+# 97 min) et un modèle de vitesse (atempo) l'étale à tort sur des minutes.
+# Ici, on mesure le décalage chaque minute, on localise chaque saut à moins
+# d'une seconde près, puis on assemble l'audio secondaire sans réencodage :
+# les morceaux en trop sont retirés, les manques deviennent du silence.
+
+_EDL_RATE = 100          # enveloppe à 10 ms
+_EDL_STEP_S = 60.0       # une mesure par minute
+_EDL_WINDOW_S = 30.0     # longueur de la fenêtre de référence
+_EDL_SEARCH_S = 15.0     # recherche autour du décalage courant
+_EDL_INIT_SEARCH_S = 120.0
+_EDL_MIN_CONF = 0.25
+_EDL_SAME_OFFSET_S = 0.05
+_EDL_BOUNDARY_PRECISION_S = 0.75
+_EDL_PROBE_WINDOW_S = 6.0
+
+
+def _edl_envelope(path: Path, audio_idx: int, start: float, dur: float):
+    """Enveloppe log-RMS (10 ms) de la piste audio n° audio_idx (ordre ffmpeg a:N)."""
+    import numpy as np
+    start = max(start, 0.0)
+    cmd = ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
+           "-i", str(path), "-map", f"0:a:{audio_idx}", "-ac", "1", "-ar", "8000",
+           "-f", "s16le", "pipe:1"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, timeout=120).stdout
+    except subprocess.TimeoutExpired:
+        return None
+    pcm = np.frombuffer(out, dtype=np.int16).astype(np.float32)
+    w = 8000 // _EDL_RATE
+    n = len(pcm) // w
+    if n < _EDL_RATE:
+        return None
+    return np.log1p(np.sqrt(np.mean(pcm[:n * w].reshape(n, w) ** 2, axis=1)))
+
+
+def _edl_locate(ref_path, ref_idx, sec_path, sec_idx, t, guess, search,
+                window: float = _EDL_WINDOW_S):
+    """Décalage (temps secondaire − temps référence) du contenu en t, et confiance."""
+    import numpy as np
+    a = _edl_envelope(ref_path, ref_idx, t, window)
+    sec_start = max(t + guess - search, 0.0)
+    b = _edl_envelope(sec_path, sec_idx, sec_start, window + 2 * search)
+    if a is None or b is None or len(b) <= len(a):
+        return None, 0.0
+    a = a - a.mean()
+    b = b - b.mean()
+    n = len(a) + len(b)
+    size = 1 << (n - 1).bit_length()
+    corr = np.fft.irfft(np.fft.rfft(b, size) * np.conj(np.fft.rfft(a, size)), size)
+    valid = corr[:len(b) - len(a) + 1]
+    k = int(np.argmax(valid))
+    # Confiance = corrélation de Pearson à ce décalage.
+    seg = b[k:k + len(a)] - b[k:k + len(a)].mean()
+    conf = float(np.dot(seg, a) / (np.linalg.norm(seg) * np.linalg.norm(a) + 1e-9))
+    return sec_start + k / _EDL_RATE - t, conf
+
+
+def _edl_score(ref_path, ref_idx, sec_path, sec_idx, t, offset):
+    """Corrélation entre ref[t, t+W] et sec[t+offset, t+offset+W] (fenêtre courte)."""
+    import numpy as np
+    if t + offset < 0:
+        return -1.0
+    a = _edl_envelope(ref_path, ref_idx, t, _EDL_PROBE_WINDOW_S)
+    b = _edl_envelope(sec_path, sec_idx, t + offset, _EDL_PROBE_WINDOW_S)
+    if a is None or b is None:
+        return -1.0
+    m = min(len(a), len(b))
+    a, b = a[:m] - a[:m].mean(), b[:m] - b[:m].mean()
+    return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9))
+
+
+def _pick_analysis_track(ref: VideoInfo, sec: VideoInfo) -> int:
+    """Piste audio de la secondaire à comparer : même langue que la référence si
+    elle existe (EN contre EN est bien plus fiable que EN contre FR)."""
+    ref_lang = (ref.audio_tracks[0]["language"] if ref.audio_tracks else "und").lower()
+    for i, t in enumerate(sec.audio_tracks):
+        if ref_lang != "und" and (t.get("language") or "").lower() == ref_lang:
+            return i
+    return 0
+
+
+def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[list]:
+    """Mesure le décalage par paliers. Retourne [(début_ref_s, décalage_s), …] ou None.
+
+    décalage = temps secondaire − temps référence pour un même instant.
+    None si les mesures ne forment pas des paliers (dérive de vitesse, mesures
+    trop peu fiables) : l'appelant garde alors l'analyse multi-segments.
+    """
+    ref_video, _ = _stream_durations(ref.path)
+    duration = ref_video or ref.duration
+    if duration < 5 * 60:
+        return None
+    sec_idx = _pick_analysis_track(ref, sec)
+    if sec_idx:
+        _log(tr("log.ma_edl_track", lang=lang.upper(),
+                track=(sec.audio_tracks[sec_idx].get("language") or "?")))
+
+    # 1. Décalage initial : recherche large en 4 points ; on retient une valeur
+    #    confirmée par au moins deux d'entre eux (une seule mesure large peut
+    #    s'accrocher à une fausse correspondance).
+    wide = []
+    for frac in (0.15, 0.35, 0.55, 0.75):
+        off, conf = _edl_locate(ref.path, 0, sec.path, sec_idx, duration * frac, 0.0,
+                                _EDL_INIT_SEARCH_S, window=60.0)
+        if off is not None and conf >= _EDL_MIN_CONF:
+            wide.append((off, conf))
+    agreed = [w for w in wide if sum(abs(w[0] - o[0]) <= 1.0 for o in wide) >= 2]
+    if not agreed:
+        return None
+    guess = max(agreed, key=lambda w: w[1])[0]
+
+    # 2. Une mesure par minute, en suivant le décalage courant.
+    probes = []
+    t = 30.0
+    while t + _EDL_WINDOW_S < duration - 10:
+        off, conf = _edl_locate(ref.path, 0, sec.path, sec_idx, t, guess, _EDL_SEARCH_S)
+        if off is not None and conf >= _EDL_MIN_CONF:
+            probes.append((t, off))
+            # Suit le décalage seulement quand deux mesures de suite concordent.
+            if len(probes) > 1 and abs(probes[-2][1] - off) <= _EDL_SAME_OFFSET_S:
+                guess = off
+        t += _EDL_STEP_S
+    if len(probes) < 5:
+        return None
+
+    # 3. Une mesure n'est retenue que si une voisine la confirme (anti-aberrations).
+    def same(a, b):
+        return abs(a - b) <= _EDL_SAME_OFFSET_S
+    kept = [p for i, p in enumerate(probes)
+            if (i > 0 and same(p[1], probes[i - 1][1]))
+            or (i + 1 < len(probes) and same(p[1], probes[i + 1][1]))]
+    if len(kept) < max(5, len(probes) // 2):
+        return None
+
+    # 4. Paliers.
+    runs = [[kept[0]]]
+    for p in kept[1:]:
+        if same(p[1], runs[-1][-1][1]):
+            runs[-1].append(p)
+        else:
+            runs.append([p])
+    # Une dérive de vitesse donne un palier par mesure : ce n'est pas un montage.
+    if len(runs) > max(2, len(kept) // 4):
+        return None
+    import numpy as np
+    levels = [(r[0][0], r[-1][0], float(np.median([p[1] for p in r]))) for r in runs]
+
+    # 5. Localise chaque saut entre la dernière mesure d'un palier et la première du suivant.
+    edl = [(0.0, levels[0][2])]
+    for (_, a_end, a_off), (b_start, _, b_off) in zip(levels, levels[1:]):
+        # La 1re mesure du palier B couvre [b_start, b_start + W] : le saut peut
+        # se trouver n'importe où entre la dernière mesure A et la fin de cette fenêtre.
+        lo, hi = a_end, b_start + _EDL_WINDOW_S
+        half = _EDL_PROBE_WINDOW_S / 2
+        while hi - lo > _EDL_BOUNDARY_PRECISION_S:
+            mid = (lo + hi) / 2
+            # Fenêtre centrée sur mid : B l'emporte dès que mid a passé le saut.
+            if (_edl_score(ref.path, 0, sec.path, sec_idx, mid - half, b_off)
+                    > _edl_score(ref.path, 0, sec.path, sec_idx, mid - half, a_off)):
+                hi = mid
+            else:
+                lo = mid
+        edl.append((round((lo + hi) / 2, 3), b_off))
+
+    if len(edl) > 1:
+        _log(tr("log.ma_edl_detected", lang=lang.upper(), n=len(edl)))
+    for start, off in edl:
+        _log(tr("log.ma_edl_segment", start=_fmt_ts(start), offset=f"{-off:+.3f}"))
+    return edl
+
+
+def _edl_plan(edl: list, end_sec: float) -> tuple[float, list]:
+    """Transforme les paliers en un plan d'assemblage de la source secondaire.
+
+    Retourne (retard_initial_s, [(src_début, src_fin, silence_avant_s), …]).
+    Décalage qui augmente = contenu en trop dans la secondaire (sauté) ;
+    qui diminue = contenu manquant (silence de la même durée).
+    """
+    lead = 0.0
+    parts = []
+    prev_end = None
+    for k, (r_start, off) in enumerate(edl):
+        r_end = edl[k + 1][0] if k + 1 < len(edl) else end_sec
+        s, e = r_start + off, r_end + off
+        gap = 0.0
+        if prev_end is None:
+            if s < 0:
+                lead, s = -s, 0.0
+        elif s < prev_end:
+            gap, s = prev_end - s, prev_end
+        if e - s > 0.05:
+            parts.append((s, e, gap))
+            prev_end = e
+    return lead, parts
+
+
+def _build_edl_audio(sec_path: Path, track_id: int, edl: list, end_sec: float,
+                     out_path: Path, tmp_dir: Path) -> Optional[float]:
+    """Assemble l'audio secondaire selon le plan, sans réencodage (mkvmerge).
+
+    Retourne le retard initial (s) à appliquer au mux, ou None en cas d'échec.
+    """
+    lead, parts = _edl_plan(edl, end_sec)
+    if not parts:
+        return None
+    base = ["--no-video", "--no-subtitles", "--no-chapters", "--no-attachments",
+            "--no-global-tags", "--audio-tracks", str(track_id)]
+    try:
+        if not any(gap for _, _, gap in parts):
+            ranges = ",+".join(f"{_fmt_ts(s)}-{_fmt_ts(e)}" for s, e, _ in parts)
+            cmd = ["mkvmerge", "-q", "-o", str(out_path), *base,
+                   "--split", f"parts:{ranges}", str(sec_path)]
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+            return lead if res.returncode < 2 and out_path.exists() else None
+
+        # Avec des manques : un fichier par morceau, assemblés avec un trou
+        # (--sync) là où la secondaire n'a pas le contenu.
+        piece_files = []
+        for i, (s, e, gap) in enumerate(parts):
+            piece = tmp_dir / f"edl_part_{i}.mka"
+            cmd = ["mkvmerge", "-q", "-o", str(piece), *base,
+                   "--split", f"parts:{_fmt_ts(s)}-{_fmt_ts(e)}", str(sec_path)]
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+            if res.returncode >= 2 or not piece.exists():
+                return None
+            piece_files.append((piece, gap))
+            if gap:
+                _log(tr("log.ma_edl_gap", gap=f"{gap:.2f}", at=_fmt_ts(s - edl[0][1])))
+        cmd = ["mkvmerge", "-q", "-o", str(out_path)]
+        for i, (piece, gap) in enumerate(piece_files):
+            if i:
+                cmd.append("+")
+            if gap:
+                cmd += ["--sync", f"0:{int(gap * 1000)}"]
+            cmd.append(str(piece))
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+        return lead if res.returncode < 2 and out_path.exists() else None
+    except subprocess.TimeoutExpired:
+        return None
+
+
+_ASS_TIME = re.compile(r"(\d+):(\d\d):(\d\d)[.,](\d\d)")
+_SRT_TIME = re.compile(r"(\d+):(\d\d):(\d\d)[.,](\d{3})")
+
+
+def _edl_map_time(t: float, lead: float, parts: list) -> Optional[float]:
+    """Temps source secondaire → temps du fichier final ; None si coupé."""
+    pos = lead
+    for s, e, gap in parts:
+        pos += gap
+        if s <= t < e:
+            return pos + (t - s)
+        pos += e - s
+    return None
+
+
+def _remap_text_subtitles(src: Path, dst: Path, lead: float, parts: list) -> bool:
+    """Réécrit les temps d'un SRT/ASS extrait selon le plan de montage."""
+    is_ass = src.suffix.lower() in (".ass", ".ssa")
+    try:
+        text = src.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return False
+
+    def to_sec(m, ass):
+        h, mi, s, f = (int(x) for x in m.groups())
+        return h * 3600 + mi * 60 + s + f / (100 if ass else 1000)
+
+    def fmt(v, ass):
+        cs = int(round(v * (100 if ass else 1000)))
+        div = 100 if ass else 1000
+        h, r = divmod(cs, 3600 * div)
+        mi, r = divmod(r, 60 * div)
+        s, f = divmod(r, div)
+        return f"{h}:{mi:02d}:{s:02d}.{f:02d}" if ass else f"{h:02d}:{mi:02d}:{s:02d},{f:03d}"
+
+    out = []
+    if is_ass:
+        for line in text.splitlines():
+            if line.startswith("Dialogue:"):
+                head, rest = line.split(":", 1)
+                fields = rest.split(",", 3)
+                if len(fields) == 4:
+                    ms, me = _ASS_TIME.fullmatch(fields[1].strip()), _ASS_TIME.fullmatch(fields[2].strip())
+                    if ms and me:
+                        a = _edl_map_time(to_sec(ms, True), lead, parts)
+                        if a is None:
+                            continue
+                        b = a + (to_sec(me, True) - to_sec(ms, True))
+                        line = f"{head}:{fields[0]},{fmt(a, True)},{fmt(b, True)},{fields[3]}"
+            out.append(line)
+    else:
+        for block in re.split(r"\n\s*\n", text.strip()):
+            lines = block.splitlines()
+            idx = next((i for i, l in enumerate(lines) if "-->" in l), None)
+            if idx is None:
+                continue
+            start_s, end_s = (x.strip() for x in lines[idx].split("-->", 1))
+            ms, me = _SRT_TIME.match(start_s), _SRT_TIME.match(end_s)
+            if not (ms and me):
+                continue
+            a = _edl_map_time(to_sec(ms, False), lead, parts)
+            if a is None:
+                continue
+            b = a + (to_sec(me, False) - to_sec(ms, False))
+            lines[idx] = f"{fmt(a, False)} --> {fmt(b, False)}"
+            out.append("\n".join(lines[idx - 1:] if idx else lines))
+        out = ["\n\n".join(out) + "\n"]
+    try:
+        dst.write_text("\n".join(out), encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
+def _edl_subtitles(sec_path: Path, edl: list, end_sec: float, tmp_dir: Path) -> list:
+    """Extrait les sous-titres texte de la secondaire et les recale selon le montage.
+
+    Retourne [(fichier, propriétés mkvmerge -J), …] prêts à muxer.
+    """
+    lead, parts = _edl_plan(edl, end_sec)
+    result = []
+    for t in _mkv_tracks(sec_path):
+        if t.get("type") != "subtitles":
+            continue
+        codec_id = ((t.get("properties") or {}).get("codec_id") or "").upper()
+        ext = {"S_TEXT/ASS": ".ass", "S_TEXT/SSA": ".ass", "S_TEXT/UTF8": ".srt"}.get(codec_id)
+        if not ext:
+            continue  # sous-titres image (PGS/VobSub) : non recalables ici
+        raw = tmp_dir / f"edl_sub_{t['id']}{ext}"
+        fixed = tmp_dir / f"edl_sub_{t['id']}_fixed{ext}"
+        res = subprocess.run(["mkvextract", str(sec_path), "tracks", f"{t['id']}:{raw}"],
+                             capture_output=True, text=True, timeout=600)
+        if res.returncode >= 2 or not raw.exists():
+            continue
+        if _remap_text_subtitles(raw, fixed, lead, parts):
+            result.append((fixed, t.get("properties", {}) or {}))
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -1537,6 +1899,16 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
         sync_results = []
         for lang, vinfo in sec_items.items():
             delta = abs(ref.duration - vinfo.duration)
+            # Montage différent (paliers) : assemblage sans perte. Les indices
+            # manuels (hint_*) gardent l'analyse multi-segments.
+            if not (hint_offset_ms or hint_atempo):
+                edl = _analyze_edit_sync(ref, vinfo, lang)
+                if edl is not None:
+                    if len(edl) == 1:
+                        sync_results.append((lang, vinfo, -edl[0][1], [], None))
+                    else:
+                        sync_results.append((lang, vinfo, 0.0, [], edl))
+                    continue
             _log(tr("log.ma_delta_multiseg", lang=lang.upper(), delta=f"{delta:.1f}"))
             offset, segs = _analyze_multi_segment_sync(
                 ref.path, vinfo.path, ref.duration, vinfo.duration,
@@ -1552,13 +1924,24 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                 drift_pct = abs(speed - 1.0) * 100
                 _log(tr("log.ma_offset_speed", lang=lang.upper(), offset=f"{offset:+.3f}", speed=f"{speed:.5f}", v='  ⚠️ ' + f'{drift_pct:.3f}%' if drift_pct > 0.01 else ''))
                 segs = [{"fr_start": 0.0, "fr_end": None, "atempo": speed}] if abs(speed - 1.0) > 0.0001 else []
-            sync_results.append((lang, vinfo, offset, segs))
+            sync_results.append((lang, vinfo, offset, segs, None))
 
         with tempfile.TemporaryDirectory(prefix="multi_audio_", dir=output_dir) as tmpdir:
             tmp = Path(tmpdir)
             secondary_audios_final = []
-            for lang, vinfo, offset, segs in sync_results:
-                if segs:
+            extra_subs = []
+            ref_end = _stream_durations(ref.path)[0] or ref.duration
+            for lang, vinfo, offset, segs, edl in sync_results:
+                if edl:
+                    assembled = tmp / f"edl_{lang}.mka"
+                    lead = _build_edl_audio(vinfo.path, _get_audio_track_id(vinfo.path), edl,
+                                            ref_end + 5.0, assembled, tmp)
+                    if lead is None:
+                        _log(tr("log.ma_fix_failed", lang=lang.upper()))
+                        return False
+                    secondary_audios_final.append((assembled, lang, vinfo, lead))
+                    extra_subs += _edl_subtitles(vinfo.path, edl, ref_end + 5.0, tmp)
+                elif segs:
                     corrected = tmp / f"auto_{lang}.mka"
                     if not _apply_segmented_correction(vinfo.path, segs, corrected, tmp, lang):
                         _log(tr("log.ma_fix_failed", lang=lang.upper()))
@@ -1571,7 +1954,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             _log(tr("log.ma_final_mux"))
             if not _mux_multi_audio(ref_video=ref, ref_lang=ref_lang,
                                      secondary_audios=secondary_audios_final,
-                                     output_path=tmp_output):
+                                     output_path=tmp_output,
+                                     extra_subs=extra_subs):
                 _log(tr("log.ma_mux_failed"))
                 return False
 
