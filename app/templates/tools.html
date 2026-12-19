@@ -571,6 +571,12 @@
           </select>
         </div>
       </div>
+      <div class="tools-section" id="da-sec-tracks-section">
+        <div class="tools-section-label">{{ t("tools.ma_sec_tracks") }}</div>
+        <p style="color:#888;font-size:0.78rem;margin:0 0 0.5rem;">{{ t("tools.ma_sec_tracks_hint") }}</p>
+        <button type="button" class="collapsible-toggle" id="da-load-tracks">{{ t("tools.ma_load_tracks") }}</button>
+        <div id="da-sec-tracks" style="display:flex;flex-direction:column;gap:0.3rem;margin-top:0.5rem;"></div>
+      </div>
       <div class="tools-section">
         <div class="tools-section-label">{{ t("tools.options") }}</div>
         <div class="opts-grid">
@@ -912,7 +918,60 @@ const _T = {
     lsq: {{ t("tools.ma_pts_lsq") | tojson }},
     two_files: {{ t("tools.ma_enter_two_files") | tojson }},
     folder: {{ t("tools.enter_folder_path") | tojson }},
+    in_ref: {{ t("tools.ma_track_in_ref") | tojson }},
+    extra: {{ t("tools.ma_track_extra") | tojson }},
+    no_tracks: {{ t("tools.ma_no_audio_tracks") | tojson }},
+    tracks_err: {{ t("tools.ma_tracks_error") | tojson }},
   };
+  // ── Pistes audio du fichier secondaire (mode manuel) ──────────────────
+  // null tant que la liste n'est pas chargée : le serveur choisit alors seul.
+  let daTracksLoaded = false;
+  function daLoadTracks() {
+    const box = document.getElementById('da-sec-tracks');
+    const fileRef = document.getElementById('da-file-ref').value.trim();
+    const fileSec = document.getElementById('da-file-sec').value.trim();
+    daTracksLoaded = false;
+    box.innerHTML = '';
+    if (!fileRef || !fileSec) return;
+    fetch('/tools/multi-audio/tracks', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        file_ref: fileRef, file_sec: fileSec,
+        lang_ref: document.getElementById('da-lang-ref').value || '',
+        lang_sec: document.getElementById('da-lang-sec').value || '',
+      }),
+    })
+      .then(r => r.json())
+      .then(data => {
+        if (data.error) { box.textContent = data.error; return; }
+        const tracks = data.tracks || [];
+        if (!tracks.length) { box.textContent = _MA.no_tracks; return; }
+        tracks.forEach(trk => {
+          const lab = document.createElement('label');
+          lab.className = 'opt-card';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.className = 'da-sec-track';
+          cb.value = trk.pos;
+          cb.checked = !!trk.selected;
+          const span = document.createElement('span');
+          const parts = ['#' + (trk.pos + 1), trk.key];
+          if (trk.name) parts.push('« ' + trk.name + ' »');
+          parts.push((trk.codec || '') + (trk.channels ? ' ' + trk.channels + 'ch' : ''));
+          if (trk.in_ref) parts.push('— ' + _MA.in_ref);
+          if (trk.extra) parts.push('— ' + _MA.extra);
+          span.textContent = parts.join(' · ');
+          lab.appendChild(cb);
+          lab.appendChild(span);
+          box.appendChild(lab);
+        });
+        daTracksLoaded = true;
+      })
+      .catch(() => { box.textContent = _MA.tracks_err; });
+  }
+  document.getElementById('da-load-tracks').addEventListener('click', daLoadTracks);
+  ['da-file-ref', 'da-file-sec', 'da-lang-ref', 'da-lang-sec'].forEach(id =>
+    document.getElementById(id).addEventListener('change', daLoadTracks));
   const btn        = document.getElementById('btn-da');
   const statusTxt  = document.getElementById('da-status-txt');
   const progressSec= document.getElementById('da-progress-section');
@@ -1120,6 +1179,9 @@ const _T = {
         sync_points:    syncPoints.length ? syncPoints : null,
         prev_offset_ms: prevOffsetRaw ? parseFloat(prevOffsetRaw) : 0,
         prev_speed:     prevSpeedRaw  ? parseFloat(prevSpeedRaw)  : 1.0,
+        sec_tracks:     daTracksLoaded
+          ? Array.from(document.querySelectorAll('.da-sec-track:checked')).map(cb => parseInt(cb.value, 10))
+          : null,
       };
     } else {
       const path = document.getElementById('da-path').value.trim();

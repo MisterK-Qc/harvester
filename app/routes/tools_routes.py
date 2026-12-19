@@ -3,6 +3,7 @@ import json
 import logging
 import time
 import threading
+from pathlib import Path
 
 from flask import (
     Blueprint,
@@ -32,6 +33,8 @@ from ..services.multi_audio_service import (
     get_multi_audio_status,
     start_multi_audio_job,
     check_multi_audio_deps,
+    secondary_audio_choices,
+    _detect_language,
     _parse_timecode,
 )
 from ..services.spotify_harvester_service import (
@@ -507,6 +510,11 @@ def multi_audio_run():
     prev_speed = float(data.get("prev_speed") or 1.0)
     hint_offset_ms = float(data.get("hint_offset_ms") or 0)
     hint_atempo = float(data.get("hint_atempo") or 0)
+    # Pistes audio cochées du fichier secondaire (mode manuel) ; None = sélection auto.
+    raw_tracks = data.get("sec_tracks")
+    sec_tracks = None
+    if mode == "manual" and isinstance(raw_tracks, list):
+        sec_tracks = [int(x) for x in raw_tracks if str(x).lstrip("-").isdigit()]
 
     start_multi_audio_job(
         directory=data.get("directory", ""),
@@ -525,8 +533,24 @@ def multi_audio_run():
         hint_offset_ms=hint_offset_ms,
         hint_atempo=hint_atempo,
         mark_custom=bool(data.get("mark_custom", True)),
+        sec_tracks=sec_tracks,
     )
     return jsonify({"ok": True})
+
+
+@tools_bp.route("/tools/multi-audio/tracks", methods=["POST"])
+def multi_audio_tracks():
+    """Pistes audio du fichier secondaire (mode manuel), avec la sélection proposée."""
+    if not session.get("logged_in"):
+        return jsonify({"error": tr("msg.not_logged_in")}), 401
+    data = request.get_json(force=True) or {}
+    file_ref = Path((data.get("file_ref") or "").strip())
+    file_sec = Path((data.get("file_sec") or "").strip())
+    if not file_ref.is_file() or not file_sec.is_file():
+        return jsonify({"error": tr("msg.two_paths_required")}), 400
+    lang_ref = data.get("lang_ref") or _detect_language(file_ref.name) or ""
+    lang_sec = data.get("lang_sec") or _detect_language(file_sec.name) or ""
+    return jsonify({"tracks": secondary_audio_choices(file_ref, file_sec, lang_sec, lang_ref)})
 
 
 @tools_bp.route("/tools/multi-audio/status")

@@ -6,7 +6,7 @@ Utilise ffmpeg + alass. Supporte N langues simultanées.
 """
 
 from app.i18n import tr
-from app.services.audio_default_service import choose_default, get_priority
+from app.services.audio_default_service import _base_lang, choose_default, get_priority, is_fr_ca
 from app.services.mkvtoolnix_service import _parse_hms, detect_subtitle_offsets
 import json
 import logging
@@ -186,10 +186,16 @@ class VideoInfo:
     audio_tracks: list = field(default_factory=list)
     subtitle_tracks: list = field(default_factory=list)
     file_size: int = 0
+    fps: float = 0.0
 
     @property
     def quality_score(self) -> int:
         return self.width * self.height * (self.video_bitrate or 1)
+
+    @property
+    def quality_key(self) -> tuple:
+        """Ordre de choix du fichier principal : résolution, puis débit vidéo."""
+        return (self.width * self.height, self.video_bitrate or 0)
 
 
 @dataclass
@@ -206,7 +212,7 @@ class MediaPair:
     def reference(self) -> Optional[VideoInfo]:
         if not self.files:
             return None
-        return max(self.files.values(), key=lambda v: v.quality_score)
+        return max(self.files.values(), key=lambda v: v.quality_key)
 
     @property
     def ref_lang(self) -> str:
@@ -245,6 +251,12 @@ def _get_video_info(filepath: Path) -> VideoInfo:
     for stream in probe.get("streams", []):
         ct = stream.get("codec_type", "")
         if ct == "video":
+            if not info.fps and not (stream.get("disposition") or {}).get("attached_pic"):
+                try:
+                    num, _, den = (stream.get("r_frame_rate") or "0/1").partition("/")
+                    info.fps = float(num) / float(den or 1)
+                except (ValueError, ZeroDivisionError):
+                    info.fps = 0.0
             info.width = int(stream.get("width", 0))
             info.height = int(stream.get("height", 0))
             br = stream.get("bit_rate")
@@ -1056,7 +1068,7 @@ def _apply_segmented_correction(source_path: Path, segments: list,
         if segments[0]["fr_start"] > 0.01:
             cmd.extend(["-ss", f"{segments[0]['fr_start']:.3f}"])
         cmd.extend([
-            "-i", str(source_path), "-vn",
+            "-i", str(source_path), "-map", "0:a", "-vn",
             "-af", f"atempo={first_atempo:.6f}",
             "-c:a", "aac", "-b:a", "192k",
             str(output_path),
@@ -1078,7 +1090,7 @@ def _apply_segmented_correction(source_path: Path, segments: list,
         if seg["fr_end"] is not None:
             cmd.extend(["-t", f"{seg['fr_end'] - seg['fr_start']:.3f}"])
         cmd.extend([
-            "-i", str(source_path), "-vn",
+            "-i", str(source_path), "-map", "0:a", "-vn",
             "-af", f"atempo={seg['atempo']:.6f}",
             "-c:a", "aac", "-b:a", "192k",
             str(seg_path),
@@ -1213,15 +1225,87 @@ def _reference_is_truncated(ref: VideoInfo) -> Optional[tuple[float, float]]:
     return None
 
 
-def _trim_audio(src: Path, track_id: int, end_sec: float, dst: Path) -> bool:
-    """Extrait la piste audio `track_id` de `src`, coupée à `end_sec` (temps source).
+def _ids_arg(track_ids) -> str:
+    if isinstance(track_ids, int):
+        return str(track_ids)
+    return ",".join(str(i) for i in track_ids)
+
+
+_EXTRA_AUDIO_HINTS = ("comment", "audiodescription", "audio description",
+                      "audio-description", "descriptive", "description audio")
+
+
+def _audio_lang_key(props: dict, fallback: str = "und") -> str:
+    """Langue d'une piste pour la comparaison : fr-CA et fr-FR sont distinctes."""
+    base = _base_lang(props)
+    if base in ("", "und"):
+        base = (fallback or "und").split("_")[0]
+    if base == "fr":
+        return "fr-CA" if is_fr_ca(props) else "fr-FR"
+    return base
+
+
+def _is_extra_audio(props: dict) -> bool:
+    """Commentaire ou audiodescription : pas une langue à ajouter d'office."""
+    name = (props.get("track_name") or "").lower()
+    return (bool(props.get("flag_commentary") or props.get("flag_visual_impaired"))
+            or any(h in name for h in _EXTRA_AUDIO_HINTS))
+
+
+def _single_track_props(props: dict, sec_lang: str) -> dict:
+    """Une source à piste unique prend la langue de son fichier (souvent mal étiquetée)."""
+    code = LANG_CODES.get(sec_lang)
+    if not code:
+        return props
+    props = dict(props)
+    props["language"], props["language_ietf"] = code, ""
+    return props
+
+
+def secondary_audio_choices(ref_path: Path, sec_path: Path, sec_lang: str = "",
+                            ref_lang: str = "") -> list:
+    """Pistes audio de la secondaire, avec la sélection proposée par défaut.
+
+    Retenues : les langues absentes du principal (fr-CA et fr-FR comptent
+    séparément), une piste par langue, hors commentaires et audiodescription.
+    """
+    ref_keys = {_audio_lang_key(t.get("properties") or {}, ref_lang)
+                for t in _mkv_tracks(ref_path) if t.get("type") == "audio"}
+    sec_audio = [t for t in _mkv_tracks(sec_path)
+                 if t.get("type") == "audio" and t.get("id") is not None]
+    seen = set()
+    out = []
+    for pos, t in enumerate(sec_audio):
+        props = t.get("properties") or {}
+        if len(sec_audio) == 1:
+            props = _single_track_props(props, sec_lang)
+        key = _audio_lang_key(props, sec_lang)
+        in_ref = key in ref_keys
+        extra = _is_extra_audio(props)
+        selected = not in_ref and not extra and key not in seen
+        if selected:
+            seen.add(key)
+        out.append({
+            "pos": pos, "id": t["id"], "key": key,
+            "language": props.get("language") or "und",
+            "language_ietf": props.get("language_ietf") or "",
+            "name": props.get("track_name") or "",
+            "codec": t.get("codec") or "",
+            "channels": props.get("audio_channels") or 0,
+            "in_ref": in_ref, "extra": extra, "selected": selected,
+        })
+    return out
+
+
+def _trim_audio(src: Path, track_ids, end_sec: float, dst: Path) -> bool:
+    """Extrait les pistes audio `track_ids` de `src`, coupées à `end_sec` (temps source).
 
     Un --split sur le fichier final ne coupe rien après la dernière image-clé ;
     sur un fichier audio seul, la coupe tombe sur la trame audio.
     """
     cmd = ["mkvmerge", "-q", "-o", str(dst), "--no-video", "--no-subtitles",
            "--no-chapters", "--no-attachments", "--no-global-tags",
-           "--audio-tracks", str(track_id),
+           "--audio-tracks", _ids_arg(track_ids),
            "--split", f"parts:00:00:00-{_fmt_ts(end_sec)}", str(src)]
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
@@ -1266,7 +1350,7 @@ def _fmt_ts(sec: float) -> str:
 def _mux_multi_audio(
     ref_video: VideoInfo,
     ref_lang: str,
-    secondary_audios: list,  # [(video_path, lang, source_VideoInfo, offset_sec), ...]
+    secondary_audios: list,  # [(fichier, lang, VideoInfo source, offset_s, [(pos fichier, pos source)…]), …]
     output_path: Path,
     extra_subs: Optional[list] = None,  # [(fichier, propriétés mkvmerge -J), ...]
 ) -> bool:
@@ -1285,6 +1369,7 @@ def _mux_multi_audio(
     # gardait le sien (deux pistes « par défaut » dans le même fichier).
     # Les drapeaux sont posés à la fin, une fois toutes les pistes connues.
     default_slots = []  # (index dans cmd, track id, propriétés pour le choix)
+    added_langs = []    # langues ajoutées, pour le tag global
 
     ref_video_end, _ = _stream_durations(ref_video.path)
     ref_video_end = ref_video_end or ref_video.duration
@@ -1311,19 +1396,36 @@ def _mux_multi_audio(
         mark_custom = bool(_state.get("mark_custom", True))
 
     VIDEO_EXTS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts"}
-    for n, (sec_path, sec_lang, _, offset_sec) in enumerate(secondary_audios):
+    for n, entry in enumerate(secondary_audios):
+        sec_path, sec_lang, sec_info, offset_sec = entry[:4]
+        # (position dans sec_path, position dans la source d'origine) par piste ajoutée
+        track_map = entry[4] if len(entry) > 4 and entry[4] else [(0, 0)]
         sec_lang_code = LANG_CODES.get(sec_lang, "und")
-        sec_name = LANG_NAMES.get(sec_lang, sec_lang)
-        if mark_custom:
-            sec_name = tr("log.ma_track_synced", name=sec_name)
         # offset > 0 = secondaire en avance (content plus tôt dans le fichier)
         #             → retarder de offset secondes dans le mux (+delay_ms)
         # offset < 0 = secondaire en retard → avancer (–delay_ms = négatif = trim)
         delay_ms = int(offset_sec * 1000) if abs(offset_sec) > 0.05 else 0
         src_path = sec_path
         src_tracks = _mkv_tracks(src_path)
-        sec_audio_tid = next((t["id"] for t in src_tracks
-                              if t.get("type") == "audio" and t.get("id") is not None), 1)
+        src_audio = [t for t in src_tracks if t.get("type") == "audio" and t.get("id") is not None]
+        if not src_audio:
+            continue
+        # Propriétés (langue, nom) : celles du fichier d'origine, pas du fichier
+        # intermédiaire (vitesse corrigée, paliers) qui peut les avoir perdues.
+        orig_path = sec_info.path if sec_info is not None else src_path
+        orig_audio = (src_audio if orig_path == src_path else
+                      [t for t in _mkv_tracks(orig_path) if t.get("type") == "audio"])
+        selected = []  # (piste dans src_path, propriétés d'origine)
+        for i, o in track_map:
+            if i < len(src_audio):
+                orig = orig_audio[o] if o < len(orig_audio) else src_audio[i]
+                props = dict(orig.get("properties") or {})
+                if len(orig_audio) == 1:
+                    props = _single_track_props(props, sec_lang)
+                selected.append((src_audio[i], props))
+        if not selected:
+            continue
+        sel_ids = [t["id"] for t, _ in selected]
         is_video_src = src_path.suffix.lower() in VIDEO_EXTS
         no_extras = ["--no-chapters", "--no-attachments", "--no-global-tags"]
 
@@ -1345,33 +1447,41 @@ def _mux_multi_audio(
         source_limit = ref_video_end - offset_sec
         if ref_video_end and sec_audio_end and sec_audio_end - source_limit > _END_MARGIN_S:
             candidate = output_path.parent / f"trim_{n}_{sec_lang}.mka"
-            if _trim_audio(src_path, sec_audio_tid, source_limit + 1.0, candidate):
+            if _trim_audio(src_path, sel_ids, source_limit + 1.0, candidate):
                 _log(tr("log.ma_sec_trimmed", lang=sec_lang.upper(),
                         cut=f"{sec_audio_end - source_limit:.0f}"))
                 trimmed = candidate
 
-        audio_path, audio_tid = src_path, sec_audio_tid
+        audio_path, audio_ids = src_path, sel_ids
         if trimmed:
             audio_path = trimmed
-            audio_tid = next((t["id"] for t in _mkv_tracks(trimmed) if t.get("type") == "audio"), 0)
-            cmd += ["--no-subtitles"] + no_extras
+            t_audio = [t["id"] for t in _mkv_tracks(trimmed) if t.get("type") == "audio"]
+            audio_ids = t_audio[:len(sel_ids)] if len(t_audio) >= len(sel_ids) else sel_ids
+            cmd += ["--audio-tracks", _ids_arg(audio_ids), "--no-subtitles"] + no_extras
         else:
             if is_video_src:
                 cmd.append("--no-video")
-            # Seule la piste audio choisie : les autres pistes audio de la
-            # source (ex. l'anglais d'une release MULTi) arrivaient sans --sync.
-            cmd += ["--audio-tracks", str(audio_tid)] + no_extras
+            # Seules les pistes audio choisies : les autres arriveraient sans --sync.
+            cmd += ["--audio-tracks", _ids_arg(audio_ids)] + no_extras
             cmd += sub_args or ["--no-subtitles"]
 
-        src_audio = next((t for t in src_tracks if t.get("id") == sec_audio_tid), {})
-        props = dict(src_audio.get("properties") or {})
-        props["language"], props["language_ietf"] = sec_lang_code, ""
-        cmd += ["--default-track-flag", ""]
-        default_slots.append((len(cmd) - 1, audio_tid, props))
-        cmd.extend(["--language", f"{audio_tid}:{sec_lang_code}"])
-        cmd.extend(["--track-name", f"{audio_tid}:{sec_name}"])
-        if delay_ms:
-            cmd.extend(["--sync", f"{audio_tid}:{delay_ms}"])
+        for tid, (_, props) in zip(audio_ids, selected):
+            base = _base_lang(props)
+            if base in ("", "und"):
+                props["language"], props["language_ietf"] = sec_lang_code, ""
+                base = _base_lang(props)
+            ietf = props.get("language_ietf") or ""
+            lang_tag = ietf if ietf and ietf.lower() != "und" else (props.get("language") or sec_lang_code)
+            name = props.get("track_name") or LANG_NAMES.get(base, base)
+            if mark_custom:
+                name = tr("log.ma_track_synced", name=name)
+            cmd += ["--default-track-flag", ""]
+            default_slots.append((len(cmd) - 1, tid, props))
+            cmd.extend(["--language", f"{tid}:{lang_tag}"])
+            cmd.extend(["--track-name", f"{tid}:{name}"])
+            added_langs.append(lang_tag)
+            if delay_ms:
+                cmd.extend(["--sync", f"{tid}:{delay_ms}"])
         cmd.append(str(audio_path))
 
         if trimmed and sub_args:
@@ -1401,7 +1511,7 @@ def _mux_multi_audio(
     tags_file = None
     if mark_custom:
         # Tag global persistant : survit aux renommages, lisible par mediainfo.
-        langs = ",".join(LANG_CODES.get(l, "und") for _, l, _, _ in secondary_audios)
+        langs = ",".join(added_langs) or ",".join(LANG_CODES.get(e[1], "und") for e in secondary_audios)
         tags_xml = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<Tags><Tag><Targets><TargetTypeValue>50</TargetTypeValue></Targets>'
@@ -1459,7 +1569,9 @@ _EDL_WINDOW_S = 30.0     # longueur de la fenêtre de référence
 _EDL_SEARCH_S = 15.0     # recherche autour du décalage courant
 _EDL_INIT_SEARCH_S = 120.0
 _EDL_MIN_CONF = 0.25
+_EDL_STRONG_CONF = 0.5     # point large retenu seul, faute d'accord entre points
 _EDL_SAME_OFFSET_S = 0.05
+_EDL_CROSS_LANG_OFFSET_S = 0.25  # tolérance quand les deux pistes comparées diffèrent de langue
 _EDL_BOUNDARY_PRECISION_S = 0.75
 _EDL_PROBE_WINDOW_S = 6.0
 
@@ -1529,6 +1641,43 @@ def _pick_analysis_track(ref: VideoInfo, sec: VideoInfo) -> int:
     return 0
 
 
+_SPEED_RATES = (24000 / 1001, 24.0, 25.0)
+
+
+def _speed_factor(ref: VideoInfo, sec: VideoInfo) -> float:
+    """Facteur de vitesse à appliquer à l'audio secondaire (1.0 = aucun).
+
+    Une version PAL (25 i/s) d'un film à 23,976/24 i/s est accélérée de ~4 % :
+    l'audio suit l'image. On ne le déduit que des cadences connues ; 29,97 contre
+    23,976 (télécinéma) garde la même durée et ne demande aucune correction.
+    """
+    def snap(f):
+        return next((r for r in _SPEED_RATES if abs(f - r) < 0.01), None)
+    a, b = snap(ref.fps), snap(sec.fps)
+    if not a or not b or a == b:
+        return 1.0
+    return ref.fps / sec.fps
+
+
+def _speed_adjust_audio(sec: VideoInfo, factor: float, dst: Path) -> Optional[VideoInfo]:
+    """Copie les pistes audio de la secondaire à la vitesse de la référence."""
+    cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(sec.path), "-map", "0:a",
+           "-vn", "-sn", "-dn", "-af", f"atempo={factor:.8f}"]
+    for i, t in enumerate(sec.audio_tracks):
+        rate = max(t.get("bitrate") or 0, 96000 * max(2, t.get("channels") or 2))
+        codec = "eac3" if t.get("codec") in ("ac3", "eac3") else "aac"
+        cmd += [f"-c:a:{i}", codec, f"-b:a:{i}", str(min(rate, 1536000))]
+    cmd.append(str(dst))
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+    except subprocess.TimeoutExpired:
+        return None
+    if res.returncode != 0 or not dst.exists():
+        logger.warning("speed adjust failed: %s", res.stderr[-300:])
+        return None
+    return _get_video_info(dst)
+
+
 def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[list]:
     """Mesure le décalage par paliers. Retourne [(début_ref_s, décalage_s), …] ou None.
 
@@ -1544,6 +1693,13 @@ def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[li
     if sec_idx:
         _log(tr("log.ma_edl_track", lang=lang.upper(),
                 track=(sec.audio_tracks[sec_idx].get("language") or "?")))
+    # Langues différentes (FR doublé contre EN) : le doublage ne tombe pas
+    # exactement sur le dialogue, les mesures varient de ±0,2 s sans montage réel.
+    ref_track_lang = (ref.audio_tracks[0].get("language") if ref.audio_tracks else "") or "und"
+    sec_track_lang = (sec.audio_tracks[sec_idx].get("language")
+                      if sec_idx < len(sec.audio_tracks) else "") or "und"
+    cross_lang = ref_track_lang.lower() == "und" or ref_track_lang.lower() != sec_track_lang.lower()
+    tol = _EDL_CROSS_LANG_OFFSET_S if cross_lang else _EDL_SAME_OFFSET_S
 
     # 1. Décalage initial : recherche large en 4 points ; on retient une valeur
     #    confirmée par au moins deux d'entre eux (une seule mesure large peut
@@ -1555,9 +1711,15 @@ def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[li
         if off is not None and conf >= _EDL_MIN_CONF:
             wide.append((off, conf))
     agreed = [w for w in wide if sum(abs(w[0] - o[0]) <= 1.0 for o in wide) >= 2]
-    if not agreed:
-        return None
-    guess = max(agreed, key=lambda w: w[1])[0]
+    if agreed:
+        guess = max(agreed, key=lambda w: w[1])[0]
+    else:
+        # Plusieurs coupures : les 4 points peuvent tous différer. On part alors du
+        # premier point très fiable, le suivi minute par minute fait le reste.
+        strong = [w for w in wide if w[1] >= _EDL_STRONG_CONF]
+        if not strong:
+            return None
+        guess = strong[0][0]
 
     # 2. Une mesure par minute, en suivant le décalage courant.
     probes = []
@@ -1567,7 +1729,7 @@ def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[li
         if off is not None and conf >= _EDL_MIN_CONF:
             probes.append((t, off))
             # Suit le décalage seulement quand deux mesures de suite concordent.
-            if len(probes) > 1 and abs(probes[-2][1] - off) <= _EDL_SAME_OFFSET_S:
+            if len(probes) > 1 and abs(probes[-2][1] - off) <= tol:
                 guess = off
         t += _EDL_STEP_S
     if len(probes) < 5:
@@ -1575,24 +1737,37 @@ def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[li
 
     # 3. Une mesure n'est retenue que si une voisine la confirme (anti-aberrations).
     def same(a, b):
-        return abs(a - b) <= _EDL_SAME_OFFSET_S
+        return abs(a - b) <= tol
     kept = [p for i, p in enumerate(probes)
             if (i > 0 and same(p[1], probes[i - 1][1]))
             or (i + 1 < len(probes) and same(p[1], probes[i + 1][1]))]
     if len(kept) < max(5, len(probes) // 2):
         return None
 
-    # 4. Paliers.
+    # 4. Paliers. Chaque mesure est comparée à la médiane du palier en cours
+    #    (et non à la précédente) : une dérive lente ne s'y fond pas.
+    import numpy as np
     runs = [[kept[0]]]
     for p in kept[1:]:
-        if same(p[1], runs[-1][-1][1]):
+        if same(p[1], float(np.median([q[1] for q in runs[-1]]))):
             runs[-1].append(p)
         else:
             runs.append([p])
     # Une dérive de vitesse donne un palier par mesure : ce n'est pas un montage.
     if len(runs) > max(2, len(kept) // 4):
         return None
-    import numpy as np
+    # Un palier d'une seule mesure est une aberration : on l'écarte, puis on
+    # réunit les paliers voisins redevenus identiques.
+    runs = [r for r in runs if len(r) >= 2]
+    if not runs:
+        return None
+    merged = [runs[0]]
+    for r in runs[1:]:
+        if same(float(np.median([q[1] for q in r])), float(np.median([q[1] for q in merged[-1]]))):
+            merged[-1] = merged[-1] + r
+        else:
+            merged.append(r)
+    runs = merged
     levels = [(r[0][0], r[-1][0], float(np.median([p[1] for p in r]))) for r in runs]
 
     # 5. Localise chaque saut entre la dernière mesure d'un palier et la première du suivant.
@@ -1644,7 +1819,7 @@ def _edl_plan(edl: list, end_sec: float) -> tuple[float, list]:
     return lead, parts
 
 
-def _build_edl_audio(sec_path: Path, track_id: int, edl: list, end_sec: float,
+def _build_edl_audio(sec_path: Path, track_ids, edl: list, end_sec: float,
                      out_path: Path, tmp_dir: Path) -> Optional[float]:
     """Assemble l'audio secondaire selon le plan, sans réencodage (mkvmerge).
 
@@ -1654,7 +1829,7 @@ def _build_edl_audio(sec_path: Path, track_id: int, edl: list, end_sec: float,
     if not parts:
         return None
     base = ["--no-video", "--no-subtitles", "--no-chapters", "--no-attachments",
-            "--no-global-tags", "--audio-tracks", str(track_id)]
+            "--no-global-tags", "--audio-tracks", _ids_arg(track_ids)]
     try:
         if not any(gap for _, _, gap in parts):
             ranges = ",+".join(f"{_fmt_ts(s)}-{_fmt_ts(e)}" for s, e, _ in parts)
@@ -1681,7 +1856,9 @@ def _build_edl_audio(sec_path: Path, track_id: int, edl: list, end_sec: float,
             if i:
                 cmd.append("+")
             if gap:
-                cmd += ["--sync", f"0:{int(gap * 1000)}"]
+                n_tracks = 1 if isinstance(track_ids, int) else len(track_ids)
+                for k in range(n_tracks):
+                    cmd += ["--sync", f"{k}:{int(gap * 1000)}"]
             cmd.append(str(piece))
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
         return lead if res.returncode < 2 and out_path.exists() else None
@@ -1704,8 +1881,12 @@ def _edl_map_time(t: float, lead: float, parts: list) -> Optional[float]:
     return None
 
 
-def _remap_text_subtitles(src: Path, dst: Path, lead: float, parts: list) -> bool:
-    """Réécrit les temps d'un SRT/ASS extrait selon le plan de montage."""
+def _remap_text_subtitles(src: Path, dst: Path, lead: float, parts: list,
+                          scale: float = 1.0) -> bool:
+    """Réécrit les temps d'un SRT/ASS extrait selon le plan de montage.
+
+    scale : facteur de vitesse appliqué à l'audio (temps source / scale).
+    """
     is_ass = src.suffix.lower() in (".ass", ".ssa")
     try:
         text = src.read_text(encoding="utf-8-sig", errors="replace")
@@ -1733,10 +1914,10 @@ def _remap_text_subtitles(src: Path, dst: Path, lead: float, parts: list) -> boo
                 if len(fields) == 4:
                     ms, me = _ASS_TIME.fullmatch(fields[1].strip()), _ASS_TIME.fullmatch(fields[2].strip())
                     if ms and me:
-                        a = _edl_map_time(to_sec(ms, True), lead, parts)
+                        a = _edl_map_time(to_sec(ms, True) / scale, lead, parts)
                         if a is None:
                             continue
-                        b = a + (to_sec(me, True) - to_sec(ms, True))
+                        b = a + (to_sec(me, True) - to_sec(ms, True)) / scale
                         line = f"{head}:{fields[0]},{fmt(a, True)},{fmt(b, True)},{fields[3]}"
             out.append(line)
     else:
@@ -1749,10 +1930,10 @@ def _remap_text_subtitles(src: Path, dst: Path, lead: float, parts: list) -> boo
             ms, me = _SRT_TIME.match(start_s), _SRT_TIME.match(end_s)
             if not (ms and me):
                 continue
-            a = _edl_map_time(to_sec(ms, False), lead, parts)
+            a = _edl_map_time(to_sec(ms, False) / scale, lead, parts)
             if a is None:
                 continue
-            b = a + (to_sec(me, False) - to_sec(ms, False))
+            b = a + (to_sec(me, False) - to_sec(ms, False)) / scale
             lines[idx] = f"{fmt(a, False)} --> {fmt(b, False)}"
             out.append("\n".join(lines[idx - 1:] if idx else lines))
         out = ["\n\n".join(out) + "\n"]
@@ -1763,7 +1944,8 @@ def _remap_text_subtitles(src: Path, dst: Path, lead: float, parts: list) -> boo
         return False
 
 
-def _edl_subtitles(sec_path: Path, edl: list, end_sec: float, tmp_dir: Path) -> list:
+def _edl_subtitles(sec_path: Path, edl: list, end_sec: float, tmp_dir: Path,
+                   scale: float = 1.0) -> list:
     """Extrait les sous-titres texte de la secondaire et les recale selon le montage.
 
     Retourne [(fichier, propriétés mkvmerge -J), …] prêts à muxer.
@@ -1783,7 +1965,7 @@ def _edl_subtitles(sec_path: Path, edl: list, end_sec: float, tmp_dir: Path) -> 
                              capture_output=True, text=True, timeout=600)
         if res.returncode >= 2 or not raw.exists():
             continue
-        if _remap_text_subtitles(raw, fixed, lead, parts):
+        if _remap_text_subtitles(raw, fixed, lead, parts, scale):
             result.append((fixed, t.get("properties", {}) or {}))
     return result
 
@@ -1817,14 +1999,15 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                 prev_speed: float = 1.0,
                 force_ref: bool = False,
                 hint_offset_ms: float = 0.0,
-                hint_atempo: float = 0.0) -> bool:
+                hint_atempo: float = 0.0,
+                sec_tracks: Optional[list] = None) -> bool:
     # Quality-first: preferred_ref_lang only wins if it has the best quality score,
     # or if force_ref=True (manual mode — user explicitly chose the reference file).
     best = pair.reference
     best_lang = pair.ref_lang
     if preferred_ref_lang and preferred_ref_lang in pair.files:
         candidate = pair.files[preferred_ref_lang]
-        if force_ref or candidate.quality_score >= best.quality_score:
+        if force_ref or candidate.quality_key >= best.quality_key:
             ref_lang = preferred_ref_lang
             ref = candidate
             forced = True
@@ -1852,6 +2035,28 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
     truncated = _reference_is_truncated(ref)
     if truncated:
         _log(tr("log.ma_ref_truncated", video=_fmt_ts(truncated[0]), audio=_fmt_ts(truncated[1])))
+        return False
+
+    # Pistes audio à ajouter : toutes les langues de la secondaire absentes du
+    # principal (mode auto) ou celles cochées (mode manuel, sec_tracks).
+    sec_positions = {}
+    for lang, vinfo in list(sec_items.items()):
+        choices = secondary_audio_choices(ref.path, vinfo.path, lang, ref_lang)
+        if sec_tracks is not None and len(sec_items) == 1:
+            wanted = {int(x) for x in sec_tracks}
+            positions = [c["pos"] for c in choices if c["pos"] in wanted]
+        else:
+            positions = [c["pos"] for c in choices if c["selected"]]
+        if not positions:
+            _log(tr("log.ma_no_new_audio", lang=lang.upper(), path_name=vinfo.path.name))
+            del sec_items[lang]
+            continue
+        sec_positions[lang] = positions
+        labels = ", ".join(c["key"] + (f" « {c['name']} »" if c["name"] else "")
+                           for c in choices if c["pos"] in positions)
+        _log(tr("log.ma_sec_tracks", lang=lang.upper(), tracks=labels))
+    if not sec_items:
+        _log(tr("log.ma_no_secondary_left"))
         return False
 
     if dry_run:
@@ -1896,7 +2101,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                 if not _apply_segmented_correction(vinfo.path, segments, corrected, tmp, lang):
                     _log(tr("log.ma_seg_fix_failed", lang=lang.upper()))
                     return False
-                secondary_audios_final.append((corrected, lang, vinfo, prev_offset_sec))
+                secondary_audios_final.append((corrected, lang, vinfo, prev_offset_sec,
+                                               [(p, p) for p in sec_positions[lang]]))
 
             tmp_output = tmp / output_name
             _log(tr("log.ma_final_mux_seg"))
@@ -1914,59 +2120,79 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
 
     else:
         # ── Analyse sync automatique multi-segments ───────────────────────────
-        sync_results = []
-        for lang, vinfo in sec_items.items():
-            delta = abs(ref.duration - vinfo.duration)
-            # Montage différent (paliers) : assemblage sans perte. Les indices
-            # manuels (hint_*) gardent l'analyse multi-segments.
-            if not (hint_offset_ms or hint_atempo):
-                edl = _analyze_edit_sync(ref, vinfo, lang)
-                if edl is not None:
-                    if len(edl) == 1:
-                        sync_results.append((lang, vinfo, -edl[0][1], [], None))
-                    else:
-                        sync_results.append((lang, vinfo, 0.0, [], edl))
-                    continue
-            _log(tr("log.ma_delta_multiseg", lang=lang.upper(), delta=f"{delta:.1f}"))
-            offset, segs = _analyze_multi_segment_sync(
-                ref.path, vinfo.path, ref.duration, vinfo.duration,
-                hint_offset_ms=hint_offset_ms,
-                hint_atempo=hint_atempo,
-            )
-            if not segs:
-                # Fallback: single constant-speed correction
-                _log(tr("log.ma_fallback_constant", lang=lang.upper()))
-                offset, speed = _analyze_audio_sync(
-                    ref.path, vinfo.path, ref.duration, vinfo.duration
-                )
-                drift_pct = abs(speed - 1.0) * 100
-                _log(tr("log.ma_offset_speed", lang=lang.upper(), offset=f"{offset:+.3f}", speed=f"{speed:.5f}", v='  ⚠️ ' + f'{drift_pct:.3f}%' if drift_pct > 0.01 else ''))
-                segs = [{"fr_start": 0.0, "fr_end": None, "atempo": speed}] if abs(speed - 1.0) > 0.0001 else []
-            sync_results.append((lang, vinfo, offset, segs, None))
-
         with tempfile.TemporaryDirectory(prefix="multi_audio_", dir=output_dir) as tmpdir:
             tmp = Path(tmpdir)
+            # (langue, source, décalage, segments atempo, paliers, fichier audio, vitesse)
+            sync_results = []
+            for lang, vinfo in sec_items.items():
+                delta = abs(ref.duration - vinfo.duration)
+                # Montage différent (paliers) : assemblage sans perte. Les indices
+                # manuels (hint_*) gardent l'analyse multi-segments.
+                if not (hint_offset_ms or hint_atempo):
+                    speed = _speed_factor(ref, vinfo)
+                    if speed != 1.0:
+                        # Cadence différente (PAL) : audio remis à la vitesse de la
+                        # référence avant l'analyse, qui ne voit plus qu'un décalage.
+                        _log(tr("log.ma_speed_adjust", lang=lang.upper(), factor=f"{speed:.5f}",
+                                sec_fps=f"{vinfo.fps:.3f}", ref_fps=f"{ref.fps:.3f}"))
+                        adjusted = _speed_adjust_audio(vinfo, speed, tmp / f"speed_{lang}.mka")
+                        edl = _analyze_edit_sync(ref, adjusted, lang) if adjusted else None
+                        if edl is not None:
+                            sync_results.append((lang, vinfo, 0.0, [], edl, adjusted.path, speed))
+                            continue
+                        _log(tr("log.ma_speed_adjust_failed", lang=lang.upper()))
+                    else:
+                        edl = _analyze_edit_sync(ref, vinfo, lang)
+                        if edl is not None:
+                            if len(edl) == 1:
+                                sync_results.append((lang, vinfo, -edl[0][1], [], None, vinfo.path, 1.0))
+                            else:
+                                sync_results.append((lang, vinfo, 0.0, [], edl, vinfo.path, 1.0))
+                            continue
+                _log(tr("log.ma_delta_multiseg", lang=lang.upper(), delta=f"{delta:.1f}"))
+                offset, segs = _analyze_multi_segment_sync(
+                    ref.path, vinfo.path, ref.duration, vinfo.duration,
+                    hint_offset_ms=hint_offset_ms,
+                    hint_atempo=hint_atempo,
+                )
+                if not segs:
+                    # Fallback: single constant-speed correction
+                    _log(tr("log.ma_fallback_constant", lang=lang.upper()))
+                    offset, speed = _analyze_audio_sync(
+                        ref.path, vinfo.path, ref.duration, vinfo.duration
+                    )
+                    drift_pct = abs(speed - 1.0) * 100
+                    _log(tr("log.ma_offset_speed", lang=lang.upper(), offset=f"{offset:+.3f}", speed=f"{speed:.5f}", v='  ⚠️ ' + f'{drift_pct:.3f}%' if drift_pct > 0.01 else ''))
+                    segs = [{"fr_start": 0.0, "fr_end": None, "atempo": speed}] if abs(speed - 1.0) > 0.0001 else []
+                sync_results.append((lang, vinfo, offset, segs, None, vinfo.path, 1.0))
+
             secondary_audios_final = []
             extra_subs = []
             ref_end = _stream_durations(ref.path)[0] or ref.duration
-            for lang, vinfo, offset, segs, edl in sync_results:
+            for lang, vinfo, offset, segs, edl, audio_src, speed in sync_results:
+                positions = sec_positions[lang]
+                same_order = [(p, p) for p in positions]
                 if edl:
+                    src_ids = [t["id"] for t in _mkv_tracks(audio_src) if t.get("type") == "audio"]
+                    positions = [p for p in positions if p < len(src_ids)]
                     assembled = tmp / f"edl_{lang}.mka"
-                    lead = _build_edl_audio(vinfo.path, _get_audio_track_id(vinfo.path), edl,
-                                            ref_end + 5.0, assembled, tmp)
+                    lead = _build_edl_audio(audio_src, [src_ids[p] for p in positions], edl,
+                                            ref_end + 5.0, assembled, tmp) if positions else None
                     if lead is None:
                         _log(tr("log.ma_fix_failed", lang=lang.upper()))
                         return False
-                    secondary_audios_final.append((assembled, lang, vinfo, lead))
-                    extra_subs += _edl_subtitles(vinfo.path, edl, ref_end + 5.0, tmp)
+                    # Le fichier assemblé ne contient que les pistes choisies, renumérotées.
+                    secondary_audios_final.append((assembled, lang, vinfo, lead,
+                                                   list(enumerate(positions))))
+                    extra_subs += _edl_subtitles(vinfo.path, edl, ref_end + 5.0, tmp, scale=speed)
                 elif segs:
                     corrected = tmp / f"auto_{lang}.mka"
                     if not _apply_segmented_correction(vinfo.path, segs, corrected, tmp, lang):
                         _log(tr("log.ma_fix_failed", lang=lang.upper()))
                         return False
-                    secondary_audios_final.append((corrected, lang, vinfo, offset))
+                    secondary_audios_final.append((corrected, lang, vinfo, offset, same_order))
                 else:
-                    secondary_audios_final.append((vinfo.path, lang, vinfo, offset))
+                    secondary_audios_final.append((vinfo.path, lang, vinfo, offset, same_order))
 
             tmp_output = tmp / output_name
             _log(tr("log.ma_final_mux"))
@@ -2042,7 +2268,8 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
              prev_speed: float = 1.0,
              tmdb_api_key: str = "",
              hint_offset_ms: float = 0.0,
-             hint_atempo: float = 0.0) -> None:
+             hint_atempo: float = 0.0,
+             sec_tracks: Optional[list] = None) -> None:
     try:
         prod = "DRY RUN" if dry_run else "PRODUCTION"
 
@@ -2063,7 +2290,8 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
                                  sync_points=sync_points,
                                  prev_offset_ms=prev_offset_ms,
                                  prev_speed=prev_speed,
-                                 force_ref=True)
+                                 force_ref=True,
+                                 sec_tracks=sec_tracks)
                 with _lock:
                     _state["processed"] += 1
                     if ok:
@@ -2170,7 +2398,8 @@ def start_multi_audio_job(directory: str = "", dry_run: bool = True,
                           tmdb_api_key: str = "",
                           hint_offset_ms: float = 0.0,
                           hint_atempo: float = 0.0,
-                          mark_custom: bool = True) -> bool:
+                          mark_custom: bool = True,
+                          sec_tracks: Optional[list] = None) -> bool:
     with _lock:
         if _state["running"]:
             return False
@@ -2195,6 +2424,7 @@ def start_multi_audio_job(directory: str = "", dry_run: bool = True,
             prev_speed=prev_speed, tmdb_api_key=tmdb_api_key,
             hint_offset_ms=hint_offset_ms,
             hint_atempo=hint_atempo,
+            sec_tracks=sec_tracks,
         ),
         daemon=True,
     ).start()
