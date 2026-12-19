@@ -1278,12 +1278,9 @@ def _mux_multi_audio(
     ref_subs = [t for t in ref_tracks if t.get("type") == "subtitles"]
     ref_audio_tid = ref_audio[0]["id"] if ref_audio else 1
 
-    # Exactement une piste audio par défaut : la française si elle existe.
-    # Sans ça, chaque source garde son propre drapeau (deux pistes « par
-    # défaut », ou aucune) et le lecteur choisit au hasard.
-    all_langs = [ref_lang] + [lang for _, lang, _, _ in secondary_audios]
-    default_lang = "fr" if "fr" in all_langs else ref_lang
-    default_set = default_lang == ref_lang
+    # Aucune piste audio par défaut : Plex choisit selon la langue préférée du
+    # compte. Sans drapeau explicite, chaque source gardait le sien (deux
+    # pistes « par défaut » dans le même fichier).
 
     ref_video_end, _ = _stream_durations(ref_video.path)
     ref_video_end = ref_video_end or ref_video.duration
@@ -1296,8 +1293,7 @@ def _mux_multi_audio(
         "--language", f"{ref_audio_tid}:{ref_lang_code}",
     ]
     for t in ref_audio:
-        is_default = default_set and t["id"] == ref_audio_tid
-        cmd += ["--default-track-flag", f"{t['id']}:{'yes' if is_default else 'no'}"]
+        cmd += ["--default-track-flag", f"{t['id']}:no"]
     if ref_subs:
         cmd += _subtitle_sync_args(ref_video.path, ref_subs, 0)
     cmd.append(str(ref_video.path))
@@ -1359,9 +1355,7 @@ def _mux_multi_audio(
             cmd += ["--audio-tracks", str(audio_tid)] + no_extras
             cmd += sub_args or ["--no-subtitles"]
 
-        is_default = not default_set and sec_lang == default_lang
-        default_set = default_set or is_default
-        cmd += ["--default-track-flag", f"{audio_tid}:{'yes' if is_default else 'no'}"]
+        cmd += ["--default-track-flag", f"{audio_tid}:no"]
         cmd.extend(["--language", f"{audio_tid}:{sec_lang_code}"])
         cmd.extend(["--track-name", f"{audio_tid}:{sec_name}"])
         if delay_ms:
@@ -1397,7 +1391,6 @@ def _mux_multi_audio(
         for line in result.stdout.splitlines():
             if any(k in line.lower() for k in ("warning", "error")):
                 _log(f"  ⚠️ mkvmerge: {line}")
-        _log(tr("log.ma_default_audio", lang=default_lang.upper()))
         # Contrôle final : la durée annoncée doit suivre l'image.
         container = float(_run_ffprobe(output_path).get("format", {}).get("duration", 0) or 0)
         out_video, _ = _stream_durations(output_path)

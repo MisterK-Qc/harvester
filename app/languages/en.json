@@ -991,7 +991,6 @@
   "log.ma_ref_truncated": "  ❌ Truncated reference: video stops at {video} for {audio} of audio — re-download the file, merge cancelled",
   "log.ma_sec_trimmed": "  ✂️ {lang}: {cut} s of audio past the last frame, trimmed",
   "log.ma_sub_warning": "  ⚠️ Subtitles of {name}: {detail}",
-  "log.ma_default_audio": "  🔊 Default audio track: {lang}",
   "log.ma_output_too_long": "  ⚠️ File duration ({container}) exceeds the video ({video}): Plex may never mark it as watched",
   "log.rn_custom_audio": "  🎛️ Custom audio: track added by Multi Audio Merger → \"Custom\"",
 
