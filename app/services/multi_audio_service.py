@@ -274,6 +274,8 @@ def _get_video_info(filepath: Path) -> VideoInfo:
                 "language": stream.get("tags", {}).get("language", "und"),
                 "title": stream.get("tags", {}).get("title", ""),
                 "bitrate": int(stream.get("bit_rate", 0)),
+                "sample_rate": int(stream.get("sample_rate", 0) or 0),
+                "channel_layout": stream.get("channel_layout", "") or "",
             })
         elif ct == "subtitle":
             info.subtitle_tracks.append({
@@ -1819,6 +1821,12 @@ def _edl_plan(edl: list, end_sec: float) -> tuple[float, list]:
     return lead, parts
 
 
+def _edl_has_gaps(edl: list, end_sec: float) -> bool:
+    """Vrai si la piste recalée commencerait après 0 s ou aurait des trous."""
+    lead, parts = _edl_plan(edl, end_sec)
+    return lead > 0.05 or any(gap > 0.01 for _, _, gap in parts)
+
+
 def _build_edl_audio(sec_path: Path, track_ids, edl: list, end_sec: float,
                      out_path: Path, tmp_dir: Path) -> Optional[float]:
     """Assemble l'audio secondaire selon le plan, sans réencodage (mkvmerge).
@@ -1864,6 +1872,81 @@ def _build_edl_audio(sec_path: Path, track_ids, edl: list, end_sec: float,
         return lead if res.returncode < 2 and out_path.exists() else None
     except subprocess.TimeoutExpired:
         return None
+
+
+_LAYOUT_BY_CHANNELS = {1: "mono", 2: "stereo", 3: "2.1", 4: "quad", 5: "5.0", 6: "5.1", 7: "6.1", 8: "7.1"}
+
+
+def _render_edl_audio(sec: VideoInfo, positions: list, speed: float, edl: list,
+                      end_sec: float, out_path: Path, tmp_dir: Path) -> bool:
+    """Produit les pistes audio choisies, recalées, sous forme de pistes continues dès 0 s.
+
+    Le retard initial et les manques sont remplis d'un vrai silence encodé : une
+    piste qui ne commence qu'après 20 s ou 80 s bloque le transcodeur de Plex
+    (aucun segment audio à produire, la lecture tourne en boucle). Un seul
+    encodage depuis l'original (vitesse, coupes, silences), en flux brut remis
+    en conteneur par mkvmerge (pas de « codec delay » ni de profondeur 32 bits
+    ajoutés par le muxer de ffmpeg).
+    """
+    lead, parts = _edl_plan(edl, end_sec)
+    if not parts:
+        return False
+    pieces = []
+    for pos in positions:
+        info = sec.audio_tracks[pos] if pos < len(sec.audio_tracks) else {}
+        channels = info.get("channels") or 2
+        layout = info.get("channel_layout") or _LAYOUT_BY_CHANNELS.get(channels, "stereo")
+        layout = layout.replace("(side)", "").replace("(back)", "") or "stereo"
+        rate = info.get("sample_rate") or 48000
+        codec = info.get("codec")
+        if codec in ("ac3", "eac3"):
+            enc, fmt, ext = codec, codec, f".{codec}"
+        else:
+            enc, fmt, ext = "aac", "adts", ".aac"
+        bitrate = min(max(info.get("bitrate") or 0, 96000 * max(2, channels)), 1536000)
+        if enc == "ac3":
+            bitrate = min(bitrate, 640000)
+
+        cmd = ["ffmpeg", "-v", "error", "-y"]
+        branches = []
+        norm = f"aformat=sample_fmts=fltp:sample_rates={rate}:channel_layouts={layout}"
+        n_in = 0
+
+        def silence(duration):
+            nonlocal n_in
+            cmd.extend(["-f", "lavfi", "-t", f"{duration:.3f}",
+                        "-i", f"anullsrc=r={rate}:cl={layout}"])
+            branches.append(f"[{n_in}:a]{norm}[c{n_in}]")
+            n_in += 1
+
+        if lead > 0.01:
+            silence(lead)
+        for s_, e_, gap in parts:
+            if gap > 0.01:
+                silence(gap)
+            # Temps du plan = temps après correction de vitesse ; la source est lue
+            # à son propre rythme (× speed) puis remise à la vitesse de la référence.
+            cmd.extend(["-ss", f"{s_ * speed:.3f}", "-t", f"{(e_ - s_) * speed:.3f}",
+                        "-i", str(sec.path)])
+            tempo = f"atempo={speed:.8f}," if abs(speed - 1.0) > 1e-6 else ""
+            branches.append(f"[{n_in}:a:{pos}]{tempo}{norm}[c{n_in}]")
+            n_in += 1
+        graph = ";".join(branches) + ";" + "".join(f"[c{i}]" for i in range(n_in)) \
+            + f"concat=n={n_in}:v=0:a=1[out]"
+        piece = tmp_dir / f"render_{out_path.stem}_{pos}{ext}"
+        cmd += ["-filter_complex", graph, "-map", "[out]", "-c:a", enc,
+                "-b:a", str(bitrate), "-f", fmt, str(piece)]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+        except subprocess.TimeoutExpired:
+            return False
+        if res.returncode != 0 or not piece.exists():
+            _log(f"  ❌ ffmpeg: {res.stderr[-300:]}")
+            return False
+        pieces.append(piece)
+    res = subprocess.run(["mkvmerge", "-q", "-o", str(out_path), *map(str, pieces)],
+                         capture_output=True, text=True, timeout=1200)
+    return res.returncode < 2 and out_path.exists()
 
 
 _ASS_TIME = re.compile(r"(\d+):(\d\d):(\d\d)[.,](\d\d)")
@@ -2144,10 +2227,7 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                     else:
                         edl = _analyze_edit_sync(ref, vinfo, lang)
                         if edl is not None:
-                            if len(edl) == 1:
-                                sync_results.append((lang, vinfo, -edl[0][1], [], None, vinfo.path, 1.0))
-                            else:
-                                sync_results.append((lang, vinfo, 0.0, [], edl, vinfo.path, 1.0))
+                            sync_results.append((lang, vinfo, 0.0, [], edl, vinfo.path, 1.0))
                             continue
                 _log(tr("log.ma_delta_multiseg", lang=lang.upper(), delta=f"{delta:.1f}"))
                 offset, segs = _analyze_multi_segment_sync(
@@ -2172,7 +2252,19 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             for lang, vinfo, offset, segs, edl, audio_src, speed in sync_results:
                 positions = sec_positions[lang]
                 same_order = [(p, p) for p in positions]
-                if edl:
+                if edl and (abs(speed - 1.0) > 1e-6 or _edl_has_gaps(edl, ref_end + 5.0)):
+                    # Vitesse corrigée, retard initial ou manques : piste réencodée,
+                    # continue dès 0 s (silence encodé là où la source n'a rien).
+                    rendered = tmp / f"render_{lang}.mka"
+                    if not _render_edl_audio(vinfo, positions, speed, edl, ref_end + 5.0,
+                                             rendered, tmp):
+                        _log(tr("log.ma_fix_failed", lang=lang.upper()))
+                        return False
+                    secondary_audios_final.append((rendered, lang, vinfo, 0.0,
+                                                   list(enumerate(positions))))
+                    extra_subs += _edl_subtitles(vinfo.path, edl, ref_end + 5.0, tmp, scale=speed)
+                elif edl:
+                    # Coupes seules : assemblage sans perte (mkvmerge).
                     src_ids = [t["id"] for t in _mkv_tracks(audio_src) if t.get("type") == "audio"]
                     positions = [p for p in positions if p < len(src_ids)]
                     assembled = tmp / f"edl_{lang}.mka"
