@@ -496,6 +496,22 @@
           <label class="opt-card" title="{{ t('tools.ma_mark_custom_hint') }}"><input type="checkbox" id="da-custom" checked><span>{{ t("tools.ma_mark_custom") }}</span></label>
         </div>
       </div>
+      <div class="tools-section">
+        <div class="tools-section-label">{{ t("tools.ma_main_lang") }}</div>
+        <select id="da-ref-lang" class="path-input" style="max-width:320px;">
+          <option value="">{{ t("tools.ma_main_lang_auto") }}</option>
+          <option value="fr">Français</option>
+          <option value="en">English</option>
+          <option value="de">Deutsch</option>
+          <option value="es">Español</option>
+          <option value="it">Italiano</option>
+          <option value="pt">Português</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="zh">中文</option>
+        </select>
+        <p style="color:#888;font-size:0.75rem;margin:0.35rem 0 0;">{{ t("tools.ma_main_lang_hint") }}</p>
+      </div>
       <details style="margin-bottom:1rem;">
         <summary style="cursor:pointer;font-size:0.78rem;color:#888;">{{ t("tools.ma_advanced") }}</summary>
         <div style="background:#1e1e30;border:1px solid #333;border-radius:6px;padding:0.75rem 1rem;margin-top:0.4rem;">
@@ -1194,6 +1210,7 @@ const _T = {
         dry_run:        document.getElementById('da-dryrun').checked,
         recursive:      document.getElementById('da-recursive').checked,
         mark_custom:    document.getElementById('da-custom').checked,
+        ref_lang:       document.getElementById('da-ref-lang').value,
         hint_offset_ms: hintRaw   ? parseFloat(hintRaw)   : 0,
         hint_atempo:    atempoRaw ? parseFloat(atempoRaw) : 0,
       };

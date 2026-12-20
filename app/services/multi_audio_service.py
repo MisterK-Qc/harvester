@@ -299,6 +299,32 @@ def _detect_language(filename: str) -> Optional[str]:
     return None
 
 
+def _detect_language_from_tracks(filepath: Path) -> Optional[str]:
+    """Langue lue dans les tags des pistes audio (hors commentaire/AD).
+
+    Retourne la langue seulement si toutes les pistes principales en ont une
+    seule, connue : un fichier déjà multilingue reste ambigu.
+    """
+    probe = _run_ffprobe(filepath)
+    langs = set()
+    for stream in probe.get("streams", []):
+        if stream.get("codec_type") != "audio":
+            continue
+        tags = stream.get("tags") or {}
+        disp = stream.get("disposition") or {}
+        props = {"language": tags.get("language", ""), "track_name": tags.get("title", ""),
+                 "flag_commentary": disp.get("comment"),
+                 "flag_visual_impaired": disp.get("visual_impaired")}
+        if _is_extra_audio(props):
+            continue
+        langs.add(_base_lang(props))
+    if len(langs) == 1:
+        lang = langs.pop()
+        if lang in EDITION_PATTERNS:
+            return lang
+    return None
+
+
 def _extract_episode_key(filename: str) -> Optional[str]:
     match = EPISODE_PATTERN.search(filename)
     if match:
@@ -348,6 +374,10 @@ def _find_pairs(directory: Path, default_lang: str = "en") -> list:
         match_types.setdefault(key, mt)
 
         lang = _detect_language(f.name)
+        if lang is None:
+            lang = _detect_language_from_tracks(f)
+            if lang is not None:
+                _log(tr("log.ma_lang_from_tracks", f_name=f.name, lang=lang))
         if lang is not None:
             detected.setdefault(key, {})[lang] = f
         else:
@@ -2084,10 +2114,15 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                 hint_offset_ms: float = 0.0,
                 hint_atempo: float = 0.0,
                 sec_tracks: Optional[list] = None) -> bool:
-    # Quality-first: preferred_ref_lang only wins if it has the best quality score,
-    # or if force_ref=True (manual mode — user explicitly chose the reference file).
+    # Sans préférence : meilleure résolution, puis meilleur débit. Avec force_ref
+    # (manuel, ou langue principale choisie en auto), la langue demandée sert de base
+    # dès qu'elle est dans la paire ; sinon elle ne gagne qu'à qualité égale ou meilleure.
     best = pair.reference
     best_lang = pair.ref_lang
+    _log(f"━━━ {pair.match_key} ({pair.match_type})")
+    if preferred_ref_lang and preferred_ref_lang not in pair.files:
+        _log(tr("log.ma_pref_missing", lang=preferred_ref_lang.upper(), ref_lang=best_lang.upper()))
+        preferred_ref_lang = ""
     if preferred_ref_lang and preferred_ref_lang in pair.files:
         candidate = pair.files[preferred_ref_lang]
         if force_ref or candidate.quality_key >= best.quality_key:
@@ -2105,7 +2140,6 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
         forced = False
     sec_items = {lang: v for lang, v in pair.files.items() if lang != ref_lang}
 
-    _log(f"━━━ {pair.match_key} ({pair.match_type})")
     suffix = tr("log.ma_forced") if forced else " [auto]"
     _log(tr("log.ma_reference", ref_lang=ref_lang.upper(), suffix=suffix, path_name=ref.path.name))
     _log(f"  {ref.width}×{ref.height}, "
@@ -2402,10 +2436,8 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
             dir_path = Path(directory)
             if preferred_ref_lang:
                 ref_label = LANG_NAMES.get(preferred_ref_lang, preferred_ref_lang) + tr("log.ma_forced")
-            elif tmdb_api_key:
-                ref_label = "TMDB (langue d'origine)"
             else:
-                ref_label = "auto"
+                ref_label = tr("log.ma_ref_label_quality")
             _log(tr("log.ma_folder", directory=directory))
             _log(tr("log.ma_mode_auto", prod=prod, v=tr('common.yes') if recursive else tr('common.no'), ref_label=ref_label))
 
@@ -2452,6 +2484,7 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
                                      originals_dir=d / "originals",
                                      dry_run=dry_run,
                                      preferred_ref_lang=preferred_ref_lang,
+                                     force_ref=bool(preferred_ref_lang),
                                      hint_offset_ms=hint_offset_ms,
                                      hint_atempo=hint_atempo)
                     with _lock:

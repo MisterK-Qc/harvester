@@ -35,6 +35,7 @@ from ..services.multi_audio_service import (
     check_multi_audio_deps,
     secondary_audio_choices,
     _detect_language,
+    LANG_NAMES,
     _parse_timecode,
 )
 from ..services.spotify_harvester_service import (
@@ -516,11 +517,16 @@ def multi_audio_run():
     if mode == "manual" and isinstance(raw_tracks, list):
         sec_tracks = [int(x) for x in raw_tracks if str(x).lstrip("-").isdigit()]
 
+    # Langue principale imposée en auto ; vide = meilleure résolution puis débit.
+    ref_lang = str(data.get("ref_lang") or "").strip().lower()
+    if ref_lang not in LANG_NAMES:
+        ref_lang = ""
+
     start_multi_audio_job(
         directory=data.get("directory", ""),
         dry_run=bool(data.get("dry_run", True)),
         recursive=bool(data.get("recursive", False)),
-        preferred_ref_lang=data.get("ref_lang", ""),
+        preferred_ref_lang=ref_lang,
         mode=mode,
         file_ref=file_ref,
         file_sec=file_sec,
