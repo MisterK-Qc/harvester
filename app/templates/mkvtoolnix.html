@@ -417,9 +417,11 @@
 
   function collectLangOverrides(row) {
     const overrides = {};
+    // Seuls les menus réellement modifiés : renvoyer une langue inchangée
+    // réécrirait le nom de la piste (« (synchro) », nom d'origine…).
     row.querySelectorAll('select.lang-override').forEach(sel => {
       const idx = sel.dataset.trackIndex;
-      if (idx) overrides[idx] = sel.value;
+      if (idx && sel.value !== sel.dataset.orig) overrides[idx] = sel.value;
     });
     return overrides;
   }
@@ -545,6 +547,7 @@
   }
 
   document.querySelectorAll('select.lang-override').forEach(sel => {
+    sel.dataset.orig = sel.value;
     sel.addEventListener('change', () => {
       const pill = sel.closest('.pill');
       if (!pill) return;

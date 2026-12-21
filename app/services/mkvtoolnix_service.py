@@ -363,6 +363,39 @@ def to_win32_safe_path(path: str) -> str:
     return path
 
 
+_ISO639_2_TO_1 = {
+    "eng": "en",
+    "fre": "fr", "fra": "fr",
+    "ger": "de", "deu": "de",
+    "spa": "es",
+    "por": "pt",
+    "ita": "it",
+    "jpn": "ja",
+    "chi": "zh", "zho": "zh",
+}
+
+# Suffixes de nom posés par le Multi Audio Merger, à garder si la langue change.
+_KEPT_NAME_SUFFIXES = (" (synchro)", " (synced)")
+
+
+def track_lang_code(props: Dict) -> str:
+    """Code de langue d'une piste audio tel qu'affiché dans le menu de la page MKV."""
+    ietf = (props.get("language_ietf") or "").strip()
+    raw = (props.get("language") or "").strip()
+    name_l = (props.get("track_name") or "").strip().lower()
+
+    base_l = (ietf or raw or "und").lower()
+    if len(base_l) == 3 and base_l in _ISO639_2_TO_1:
+        base_l = _ISO639_2_TO_1[base_l]
+    if _name_indicates_fr_ca(name_l) or base_l in ("fr-ca", "fr_ca"):
+        base_l = "fr-ca"
+    if base_l.startswith("en"):
+        base_l = "en"
+    if base_l.startswith("fr") and base_l not in ("fr", "fr-ca"):
+        base_l = "fr"
+    return base_l
+
+
 def extract_languages(file_path: str, mkvmerge_path: str) -> List[Dict]:
     """
     Retourne une liste de dicts {track_index, lang_code, label} pour les pistes audio.
@@ -371,17 +404,6 @@ def extract_languages(file_path: str, mkvmerge_path: str) -> List[Dict]:
     if not mkvmerge_path:
         return [{"track_index": 1, "lang_code": "erreur", "label": "Erreur: MKVToolNix introuvable"}]
 
-
-    iso639_2_to_1 = {
-        "eng": "en",
-        "fre": "fr", "fra": "fr",
-        "ger": "de", "deu": "de",
-        "spa": "es",
-        "por": "pt",
-        "ita": "it",
-        "jpn": "ja",
-        "chi": "zh", "zho": "zh",
-    }
 
     try:
         safe_path = to_win32_safe_path(file_path)
@@ -403,24 +425,8 @@ def extract_languages(file_path: str, mkvmerge_path: str) -> List[Dict]:
 
         for track in audio_tracks:
             props = track.get("properties", {}) or {}
-            ietf = (props.get("language_ietf") or "").strip()
-            raw = (props.get("language") or "").strip()
             name = (props.get("track_name") or "").strip()
-
-            base = ietf or raw or "und"
-            base_l = base.lower()
-            name_l = name.lower()
-
-            if len(base_l) == 3 and base_l in iso639_2_to_1:
-                base_l = iso639_2_to_1[base_l]
-
-            if _name_indicates_fr_ca(name_l) or base_l in ("fr-ca", "fr_ca"):
-                base_l = "fr-ca"
-
-            if base_l.startswith("en"):
-                base_l = "en"
-            if base_l.startswith("fr") and base_l not in ("fr", "fr-ca"):
-                base_l = "fr"
+            base_l = track_lang_code(props)
 
             display = f"{base_l} ({name})" if name else base_l
             langs.append({"track_index": audio_idx, "lang_code": base_l, "label": display})
@@ -434,11 +440,12 @@ def extract_languages(file_path: str, mkvmerge_path: str) -> List[Dict]:
 
 
 def build_audio_language_edit_cmd(mkvpropedit_path: str, safe_path: str,
-                                   track_index: int, new_lang: str) -> Optional[List[str]]:
+                                   track_index: int, new_lang: str,
+                                   current_name: str = "") -> Optional[List[str]]:
     """
     Construit la commande mkvpropedit pour corriger la langue d'une piste audio
     (track_index 1-based, tel que retourné par extract_languages). Retourne None
-    si new_lang est vide.
+    si new_lang est vide. Un suffixe « (synchro) » du nom actuel est conservé.
     """
     new_lang = (new_lang or "").strip()
     if not new_lang:
@@ -446,6 +453,10 @@ def build_audio_language_edit_cmd(mkvpropedit_path: str, safe_path: str,
     base = new_lang.split("-")[0].lower()
     iso3 = ISO1_TO_ISO3.get(base, base[:3] if len(base) >= 3 else base)
     track_name = LANG_DISPLAY_NAMES.get(new_lang.lower(), new_lang)
+    cur_l = (current_name or "").strip().lower()
+    suffix = next((s for s in _KEPT_NAME_SUFFIXES if cur_l.endswith(s)), "")
+    if suffix:
+        track_name += suffix
     return [
         mkvpropedit_path, safe_path,
         "--edit", f"track:a{track_index}",
@@ -456,14 +467,16 @@ def build_audio_language_edit_cmd(mkvpropedit_path: str, safe_path: str,
 
 
 def set_audio_track_language(file_path: str, mkvpropedit_path: str,
-                              track_index: int, new_lang: str) -> None:
+                              track_index: int, new_lang: str,
+                              current_name: str = "") -> None:
     """
     Corrige l'étiquette de langue d'une piste audio directement sur un fichier
     déjà présent dans la bibliothèque (par opposition à remux_file, qui traite
     les fichiers encore dans l'inbox). Lève une exception si mkvpropedit échoue.
     """
     safe_path = to_win32_safe_path(file_path)
-    cmd = build_audio_language_edit_cmd(mkvpropedit_path, safe_path, track_index, new_lang)
+    cmd = build_audio_language_edit_cmd(mkvpropedit_path, safe_path, track_index, new_lang,
+                                        current_name=current_name)
     if not cmd:
         raise ValueError(tr("msg.lang_empty"))
     result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -1209,11 +1222,19 @@ def remux_file(
             ])
 
         # Appliquer les overrides de langue utilisateur
+        # Une langue identique à celle de la piste est ignorée : réécrire le nom
+        # effacerait « (synchro) » ou le nom d'origine de la piste.
         if language_overrides:
+            final_audio = [t for t in probe_tracks(dst_file, mkvmerge_path).get("tracks", [])
+                           if t.get("type") == "audio"]
             for str_idx, new_lang in (language_overrides or {}).items():
                 try:
                     idx = int(str_idx)
-                    cmd = build_audio_language_edit_cmd(mkvpropedit_path, safe_dst, idx, new_lang)
+                    props = (final_audio[idx - 1].get("properties") or {}) if 0 < idx <= len(final_audio) else {}
+                    if props and (new_lang or "").strip().lower() == track_lang_code(props):
+                        continue
+                    cmd = build_audio_language_edit_cmd(mkvpropedit_path, safe_dst, idx, new_lang,
+                                                        current_name=props.get("track_name") or "")
                     if cmd:
                         _run(cmd)
                 except Exception:

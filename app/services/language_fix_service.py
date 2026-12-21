@@ -140,14 +140,23 @@ def apply_fix(plex, rating_key: int, part_index: int, edits: list,
     if not file_path.lower().endswith(mkv.MATROSKA_EXTS):
         raise ValueError(tr("msg.lf_matroska_only"))
 
+    # Noms actuels des pistes : un suffixe « (synchro) » est conservé au renommage.
+    try:
+        audio_names = [(t.get("properties") or {}).get("track_name") or ""
+                       for t in mkv.probe_tracks(file_path, mkvmerge_path).get("tracks", [])
+                       if t.get("type") == "audio"]
+    except Exception:
+        audio_names = []
     for edit in edits:
         # Code de langue IETF (ex. fr, fr-CA, en-US) : rien d'autre ne doit atteindre mkvpropedit
         if not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}", str(edit.get("lang") or "")):
             raise ValueError(tr("msg.invalid_lang_code", code=str(edit.get('lang'))[:40]))
+        idx = int(edit["track_index"])
         mkv.set_audio_track_language(
             file_path, mkvpropedit_path,
-            track_index=int(edit["track_index"]),
+            track_index=idx,
             new_lang=edit["lang"],
+            current_name=audio_names[idx - 1] if 0 < idx <= len(audio_names) else "",
         )
 
     try:
