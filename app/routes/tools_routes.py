@@ -34,7 +34,7 @@ from ..services.multi_audio_service import (
     start_multi_audio_job,
     check_multi_audio_deps,
     secondary_audio_choices,
-    _detect_language,
+    detect_file_language,
     LANG_NAMES,
     _parse_timecode,
 )
@@ -554,8 +554,8 @@ def multi_audio_tracks():
     file_sec = Path((data.get("file_sec") or "").strip())
     if not file_ref.is_file() or not file_sec.is_file():
         return jsonify({"error": tr("msg.two_paths_required")}), 400
-    lang_ref = data.get("lang_ref") or _detect_language(file_ref.name) or ""
-    lang_sec = data.get("lang_sec") or _detect_language(file_sec.name) or ""
+    lang_ref = data.get("lang_ref") or detect_file_language(file_ref) or ""
+    lang_sec = data.get("lang_sec") or detect_file_language(file_sec) or ""
     return jsonify({"tracks": secondary_audio_choices(file_ref, file_sec, lang_sec, lang_ref)})
 
 

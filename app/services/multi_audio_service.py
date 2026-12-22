@@ -39,7 +39,6 @@ EDITION_PATTERNS: dict[str, list[str]] = {
         r"\bVFQ\b",
         r"\bTRUEFRENCH\b",
         r"\bVOSTFR\b",
-        r"\bMULTi\b",
         r"\.vff\.",
         r"\.vf\.",
     ],
@@ -106,6 +105,10 @@ LANG_NAMES: dict[str, str] = {
     "fr": "Français", "en": "English", "de": "Deutsch", "es": "Español",
     "it": "Italiano", "pt": "Português", "ja": "日本語", "ko": "한국어", "zh": "中文",
 }
+
+# Indice faible : une release « MULTi » contient en général le français, mais
+# la langue lue dans les pistes audio passe avant (fichier à piste unique).
+_WEAK_FR_PATTERNS = (r"\bMULTi\b",)
 
 EPISODE_PATTERN = re.compile(r"[Ss](\d{1,2})[Ee](\d{1,3})", re.IGNORECASE)
 VIDEO_EXTENSIONS = {".mkv"}
@@ -251,7 +254,10 @@ def _get_video_info(filepath: Path) -> VideoInfo:
     for stream in probe.get("streams", []):
         ct = stream.get("codec_type", "")
         if ct == "video":
-            if not info.fps and not (stream.get("disposition") or {}).get("attached_pic"):
+            # Pochette (PNG/JPEG en pièce jointe) : pas la vraie vidéo.
+            if (stream.get("disposition") or {}).get("attached_pic"):
+                continue
+            if not info.fps:
                 try:
                     num, _, den = (stream.get("r_frame_rate") or "0/1").partition("/")
                     info.fps = float(num) / float(den or 1)
@@ -325,6 +331,19 @@ def _detect_language_from_tracks(filepath: Path) -> Optional[str]:
     return None
 
 
+def detect_file_language(path: Path, log: bool = False) -> Optional[str]:
+    """Langue d'un fichier : marqueur du nom, sinon pistes audio, sinon « MULTi » → fr."""
+    path = Path(path)
+    lang = _detect_language(path.name)
+    if lang is None:
+        lang = _detect_language_from_tracks(path)
+        if lang is not None and log:
+            _log(tr("log.ma_lang_from_tracks", f_name=path.name, lang=lang))
+    if lang is None and any(re.search(p, path.name, re.IGNORECASE) for p in _WEAK_FR_PATTERNS):
+        lang = "fr"
+    return lang
+
+
 def _extract_episode_key(filename: str) -> Optional[str]:
     match = EPISODE_PATTERN.search(filename)
     if match:
@@ -334,7 +353,7 @@ def _extract_episode_key(filename: str) -> Optional[str]:
 
 def _normalize_title(filename: str) -> str:
     name = Path(filename).stem
-    for patterns in EDITION_PATTERNS.values():
+    for patterns in (*EDITION_PATTERNS.values(), _WEAK_FR_PATTERNS):
         for pattern in patterns:
             name = re.sub(pattern, "", name, flags=re.IGNORECASE)
     tech_patterns = [
@@ -350,6 +369,36 @@ def _normalize_title(filename: str) -> str:
         name = re.sub(pattern, "", name, flags=re.IGNORECASE)
     name = re.sub(r"[._\-]+", " ", name)
     return re.sub(r"\s+", " ", name).strip().lower()
+
+
+_YEAR_PATTERN = re.compile(r"[(\[.\s_-]((?:19|20)\d{2})(?=[)\].\s_-]|$)")
+
+
+def _pair_movies_by_year(detected: dict, match_types: dict) -> None:
+    """Réunit deux films seuls (une langue chacun) de la même année.
+
+    Seulement si l'année n'a que ces deux films isolés, en langues
+    différentes : sinon on ne devine pas.
+    """
+    by_year: dict[str, list] = {}
+    for key, lang_map in detected.items():
+        if match_types.get(key) != "movie" or len(lang_map) != 1:
+            continue
+        path = next(iter(lang_map.values()))
+        m = _YEAR_PATTERN.search(Path(path).stem)
+        if m:
+            by_year.setdefault(m.group(1), []).append(key)
+    for year, keys in by_year.items():
+        if len(keys) != 2:
+            continue
+        k0, k1 = keys
+        (l0, p0), = detected[k0].items()
+        (l1, p1), = detected[k1].items()
+        if l0 == l1:
+            continue
+        detected[k0][l1] = p1
+        del detected[k1]
+        _log(tr("log.ma_paired_by_year", year=year, f0=Path(p0).name, f1=Path(p1).name))
 
 
 def _find_pairs(directory: Path, default_lang: str = "en") -> list:
@@ -373,11 +422,7 @@ def _find_pairs(directory: Path, default_lang: str = "en") -> list:
             key, mt = _normalize_title(f.name), "movie"
         match_types.setdefault(key, mt)
 
-        lang = _detect_language(f.name)
-        if lang is None:
-            lang = _detect_language_from_tracks(f)
-            if lang is not None:
-                _log(tr("log.ma_lang_from_tracks", f_name=f.name, lang=lang))
+        lang = detect_file_language(f, log=True)
         if lang is not None:
             detected.setdefault(key, {})[lang] = f
         else:
@@ -420,6 +465,10 @@ def _find_pairs(directory: Path, default_lang: str = "en") -> list:
             for f in undetected_files:
                 _log(tr("log.ma_lang_skipped", f_name=f.name))
 
+    # Pass 2b: films au titre traduit (« Adventures in Babysitting » / « Escapades
+    # d'un soir ») : deux films seuls de la même année, en langues différentes.
+    _pair_movies_by_year(detected, match_types)
+
     # Pass 3: build MediaPair objects
     pairs_dict: dict[str, MediaPair] = {}
     for key, lang_map in detected.items():
@@ -427,7 +476,7 @@ def _find_pairs(directory: Path, default_lang: str = "en") -> list:
         for lang, path in lang_map.items():
             info = _get_video_info(path)
             if lang in pair.files:
-                _log(tr("log.ma_lang_duplicate", lang=lang.upper(), key=key, path_name=path.name))
+                _log(tr("log.ma_lang_duplicate", lang=lang.upper(), name=key, path_name=path.name))
                 continue
             pair.files[lang] = info
         pairs_dict[key] = pair
@@ -438,7 +487,7 @@ def _find_pairs(directory: Path, default_lang: str = "en") -> list:
             complete.append(pair)
         elif pair.files:
             langs = [lang.upper() for lang in pair.files]
-            _log(tr("log.ma_only_langs", key=key, langs=langs))
+            _log(tr("log.ma_only_langs", name=key, langs=", ".join(langs)))
     return complete
 
 
@@ -2365,9 +2414,9 @@ def _manual_pair(file_ref: str, file_sec: str,
         _log(tr("log.ma_sec_not_found", file_sec=file_sec))
         return None
     if not lang_ref:
-        lang_ref = _detect_language(ref_path.name) or "und"
+        lang_ref = detect_file_language(ref_path) or "und"
     if not lang_sec:
-        lang_sec = _detect_language(sec_path.name) or "und"
+        lang_sec = detect_file_language(sec_path) or "und"
     if lang_ref == lang_sec:
         lang_sec = lang_sec + "_2"
     pair = MediaPair(
