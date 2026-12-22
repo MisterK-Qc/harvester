@@ -270,6 +270,19 @@ def to_ascii(text, keep_apostrophe=False, keep_accents=False):
     return result
 
 
+# Contenu entre crochets qui n'est pas une édition : année, résolution, langue
+# ou marque de fusion ([Multi] ajouté par le Multi Audio Merger).
+_NON_EDITION_BRACKET = re.compile(
+    r"^(?:(?:19|20)\d{2}|\d{3,4}p|multi(?:[ .-]?audio)?|dual(?:[ .-]?audio)?|"
+    r"vf[fqi2]?|vo|vost(?:fr)?|truefrench|french|english|fr|en|custom|synchro)$",
+    re.IGNORECASE,
+)
+
+
+def is_non_edition_bracket(label: str) -> bool:
+    return bool(_NON_EDITION_BRACKET.match((label or "").strip()))
+
+
 def strip_edition(stem):
     """
     Detect and remove edition text from stem.
@@ -283,11 +296,10 @@ def strip_edition(stem):
         clean = re.sub(r'\s+', ' ', (stem[:m0.start()] + ' ' + stem[m0.end():]).strip())
         return clean, label
 
-    # Bracketed [Edition Name]
-    m = re.search(r'\[([^\]]+)\]', stem)
-    if m:
+    # Bracketed [Edition Name] — sauf année, résolution, langue ([Multi] du Multi Audio Merger…)
+    for m in re.finditer(r'\[([^\]]+)\]', stem):
         label = m.group(1).strip()
-        if not re.match(r'^(19|20)\d{2}$', label) and not re.match(r'^\d{3,4}p$', label):
+        if not is_non_edition_bracket(label):
             clean = re.sub(r'\s+', ' ', (stem[:m.start()] + ' ' + stem[m.end():]).strip())
             return clean, label
 

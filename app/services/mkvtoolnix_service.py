@@ -258,6 +258,7 @@ def _apply_scene_name(src_file: str, dst_file: str, team: Optional[str] = None) 
             audio_channels=audio_channels, hdr=hdr, team=None,
             lang_tag=lang_tag, edition=edition, subtitle=subtitle,
             team_name=(team_name or team),
+            custom=bool(mi.get("custom_audio")),
         )
         if len(new_stem) > 180:
             new_stem = new_stem[:180].rstrip()
@@ -670,10 +671,12 @@ def _extract_edition(stem: str) -> Tuple[str, str]:
         s = re.sub(r"\.\.+", ".", s)   # collapse double dots (scene releases)
         return s.strip(" -._")
 
-    # Bracketed edition [Something] — use content verbatim
-    m = re.search(r"\[([^\]]+)\]", stem)
-    if m:
-        return _clean(stem[:m.start()] + stem[m.end():]), m.group(1).strip()
+    # Bracketed edition [Something] — use content verbatim, sauf langue/année/
+    # résolution ([Multi] ajouté par le Multi Audio Merger n'est pas une édition).
+    from app.services.rename_scene_service import is_non_edition_bracket
+    for m in re.finditer(r"\[([^\]]+)\]", stem):
+        if not is_non_edition_bracket(m.group(1)):
+            return _clean(stem[:m.start()] + stem[m.end():]), m.group(1).strip()
 
     # Scene-style / title-embedded keywords
     for pattern, edition_name in _EDITION_PATTERNS:
