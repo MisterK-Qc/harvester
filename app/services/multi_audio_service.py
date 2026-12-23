@@ -155,6 +155,25 @@ _state: dict = {
 # Tag global Matroska écrit par le Multi Audio Merger ; lu par Rename Scene.
 CUSTOM_AUDIO_TAG = "HARVESTER_CUSTOM_AUDIO"
 
+# Source dans un nom de release, après laquelle va « Custom » (convention P2P,
+# comme build_scene_name) : « Amazon WEB-DL 1080p » → « Amazon WEB-DL Custom 1080p ».
+_SOURCE_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:WEB-DL|WEBRip|WEB|BluRay|Blu-Ray|BDRip|BRRip|HDLight|"
+    r"HDTV|DVDRip|DVD|REMUX)(?![A-Za-z0-9-])",
+    re.IGNORECASE,
+)
+
+
+def _with_custom_tag(stem: str) -> str:
+    """Ajoute « Custom » après la source du nom ; inchangé sans source reconnue."""
+    if re.search(r"(?<![A-Za-z0-9])Custom(?![A-Za-z0-9])", stem, re.IGNORECASE):
+        return stem
+    m = _SOURCE_TOKEN_RE.search(stem)
+    if not m:
+        return stem
+    sep = "." if stem[m.end():m.end() + 1] == "." else " "
+    return stem[:m.end()] + sep + "Custom" + stem[m.end():]
+
 
 def get_multi_audio_status() -> dict:
     with _lock:
@@ -1333,13 +1352,25 @@ def _is_extra_audio(props: dict) -> bool:
             or any(h in name for h in _EXTRA_AUDIO_HINTS))
 
 
-def _single_track_props(props: dict, sec_lang: str) -> dict:
-    """Une source à piste unique prend la langue de son fichier (souvent mal étiquetée)."""
-    code = LANG_CODES.get(sec_lang)
+_VFQ_NAME_RE = re.compile(r"(?<![A-Za-z0-9])VFQ(?![A-Za-z0-9])", re.IGNORECASE)
+
+
+def _single_track_props(props: dict, sec_lang: str, path: Optional[Path] = None) -> dict:
+    """Une source à piste unique prend la langue de son fichier (souvent mal étiquetée).
+
+    Une piste déjà étiquetée dans la bonne langue garde son étiquette (fr-CA
+    compris). Une piste française sans fr-CA devient fr-CA si le nom du fichier
+    dit VFQ, pour rester distincte d'une VFF déjà présente.
+    """
+    code = LANG_CODES.get((sec_lang or "").split("_")[0])
     if not code:
         return props
     props = dict(props)
-    props["language"], props["language_ietf"] = code, ""
+    if _base_lang(props) != (sec_lang or "").split("_")[0]:
+        props["language"], props["language_ietf"] = code, ""
+    if (code == "fre" and path is not None and not is_fr_ca(props)
+            and _VFQ_NAME_RE.search(path.name)):
+        props["language"], props["language_ietf"] = code, "fr-CA"
     return props
 
 
@@ -1359,7 +1390,7 @@ def secondary_audio_choices(ref_path: Path, sec_path: Path, sec_lang: str = "",
     for pos, t in enumerate(sec_audio):
         props = t.get("properties") or {}
         if len(sec_audio) == 1:
-            props = _single_track_props(props, sec_lang)
+            props = _single_track_props(props, sec_lang, sec_path)
         key = _audio_lang_key(props, sec_lang)
         in_ref = key in ref_keys
         extra = _is_extra_audio(props)
@@ -1444,6 +1475,11 @@ def _mux_multi_audio(
     ref_audio = [t for t in ref_tracks if t.get("type") == "audio" and t.get("id") is not None]
     ref_subs = [t for t in ref_tracks if t.get("type") == "subtitles"]
     ref_audio_tid = ref_audio[0]["id"] if ref_audio else 1
+    # La langue de référence ne sert qu'à étiqueter une 1re piste sans langue :
+    # une étiquette existante (EN, VFF, fr-CA…) n'est jamais réécrite.
+    first_props = (ref_audio[0].get("properties") or {}) if ref_audio else {}
+    relabel_ref = (ref_lang_code != "und" and all(
+        (first_props.get(k) or "und").lower() == "und" for k in ("language", "language_ietf")))
 
     # Une seule piste audio par défaut, choisie selon l'ordre de priorité de la
     # config (DEFAULT_AUDIO_PRIORITY). Sans drapeau explicite, chaque source
@@ -1458,13 +1494,12 @@ def _mux_multi_audio(
     # mkvmerge stocke le délai dans le header MKV (CodecDelay/TrackDelay),
     # contrairement à ffmpeg -itsoffset qui manipule les timestamps — Plex
     # gère nativement le format mkvmerge.
-    cmd = [
-        "mkvmerge", "-o", str(output_path),
-        "--language", f"{ref_audio_tid}:{ref_lang_code}",
-    ]
+    cmd = ["mkvmerge", "-o", str(output_path)]
+    if relabel_ref:
+        cmd += ["--language", f"{ref_audio_tid}:{ref_lang_code}"]
     for t in ref_audio:
         props = dict(t.get("properties") or {})
-        if t["id"] == ref_audio_tid:
+        if relabel_ref and t["id"] == ref_audio_tid:
             props["language"], props["language_ietf"] = ref_lang_code, ""
         cmd += ["--default-track-flag", ""]
         default_slots.append((len(cmd) - 1, t["id"], props))
@@ -1502,7 +1537,7 @@ def _mux_multi_audio(
                 orig = orig_audio[o] if o < len(orig_audio) else src_audio[i]
                 props = dict(orig.get("properties") or {})
                 if len(orig_audio) == 1:
-                    props = _single_track_props(props, sec_lang)
+                    props = _single_track_props(props, sec_lang, orig_path)
                 selected.append((src_audio[i], props))
         if not selected:
             continue
@@ -1554,6 +1589,9 @@ def _mux_multi_audio(
             ietf = props.get("language_ietf") or ""
             lang_tag = ietf if ietf and ietf.lower() != "und" else (props.get("language") or sec_lang_code)
             name = props.get("track_name") or LANG_NAMES.get(base, base)
+            if base == "fr" and is_fr_ca(props) and not is_fr_ca({"track_name": name}):
+                # VFQ nommée « Français » comme la VFF : on la distingue.
+                name = f"{name} (Canada)" if name else "Français (Canada)"
             if mark_custom:
                 name = tr("log.ma_track_synced", name=name)
             cmd += ["--default-track-flag", ""]
@@ -2241,15 +2279,37 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
     _p = Path(output_name)
     output_name = _p.stem.rstrip(". ").strip() + _p.suffix
 
+    with _lock:
+        mark_custom = bool(_state.get("mark_custom", True))
+    if mark_custom:
+        output_name = _with_custom_tag(Path(output_name).stem) + Path(output_name).suffix
+
     output_path = output_dir / output_name
-    # En mode manuel le fichier ref et l'output auraient le même nom → suffixe
+    # Même nom qu'un fichier d'entrée : pas de suffixe. Le fusionné prend sa place
+    # une fois les originaux déplacés dans originals/.
     input_paths = {v.path.resolve() for v in pair.files.values()}
-    if output_path.resolve() in input_paths:
-        output_name = output_path.stem + " [Multi]" + output_path.suffix
-        output_path = output_dir / output_name
-    if output_path.exists():
+    replaces_input = output_path.resolve() in input_paths
+    if output_path.exists() and not replaces_input:
         _log(tr("log.ma_output_exists", output_name=output_name))
         return False
+
+    def _finalize(tmp_output: Path) -> None:
+        originals_dir.mkdir(parents=True, exist_ok=True)
+        _apply_media_permissions(originals_dir, is_dir=True)
+        # Hors du dossier temporaire avant tout déplacement d'original : il est
+        # effacé à la sortie du bloc, le fusionné ne doit jamais y rester.
+        staged = output_dir / f".{output_path.stem}.merging{output_path.suffix}"
+        shutil.move(str(tmp_output), str(staged))
+        for _lang, vinfo in {ref_lang: ref, **sec_items}.items():
+            dest = originals_dir / vinfo.path.name
+            if dest.exists():
+                dest = originals_dir / f"{vinfo.path.stem}_dup{vinfo.path.suffix}"
+            shutil.move(str(vinfo.path), str(dest))
+            _apply_media_permissions(dest)
+            _log(tr("log.ma_original_moved", path_name=vinfo.path.name))
+        # Le nom est libre même quand il reprend celui d'une entrée.
+        os.replace(staged, output_path)
+        _apply_media_permissions(output_path)
 
     if sync_points:
         # ── Mode segmenté : mesures manuelles Audition ────────────────────────
@@ -2283,8 +2343,7 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             if tmp_output.stat().st_size < ref.file_size * 0.8:
                 _log(tr("log.ma_output_small"))
 
-            shutil.move(str(tmp_output), str(output_path))
-            _apply_media_permissions(output_path)
+            _finalize(tmp_output)
 
     else:
         # ── Analyse sync automatique multi-segments ───────────────────────────
@@ -2384,18 +2443,7 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             if tmp_output.stat().st_size < ref.file_size * 0.8:
                 _log(tr("log.ma_output_small"))
 
-            shutil.move(str(tmp_output), str(output_path))
-            _apply_media_permissions(output_path)
-
-    originals_dir.mkdir(parents=True, exist_ok=True)
-    _apply_media_permissions(originals_dir, is_dir=True)
-    for _lang, vinfo in {ref_lang: ref, **sec_items}.items():
-        dest = originals_dir / vinfo.path.name
-        if dest.exists():
-            dest = originals_dir / f"{vinfo.path.stem}_dup{vinfo.path.suffix}"
-        shutil.move(str(vinfo.path), str(dest))
-        _apply_media_permissions(dest)
-        _log(tr("log.ma_original_moved", path_name=vinfo.path.name))
+            _finalize(tmp_output)
 
     _log(tr("log.ma_merge_ok", output_name=output_name))
     return True
