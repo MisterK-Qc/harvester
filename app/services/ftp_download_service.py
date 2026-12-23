@@ -35,6 +35,7 @@ _post_download_hook = None
 # (via ftp_id) au rechargement.
 from app.config_paths import CONFIG_DIR as _CONFIG_DIR
 from app.i18n import tr
+from app.services.transfer_journal import journal, human_size, human_duration
 _QUEUE_STATE_FILE = os.path.join(_CONFIG_DIR, "ftp_queue_state.json")
 _PERSIST_FIELDS = ("job_id", "media_key", "remote_path", "local_path",
                    "filename", "media_type", "ftp_id")
@@ -101,6 +102,7 @@ def _restore_queue():
             }
             ftp_download_queue.append(jid)
             restored += 1
+            journal("FTP", "REPRISE", jid, "", f"{s.get('filename')} (après redémarrage)")
         _persist_queue_locked()
     if restored:
         log.info("[FTP QUEUE] %d téléchargement(s) remis en file après redémarrage", restored)
@@ -612,6 +614,10 @@ def _run_ftp_download_job(job_id):
         job["status"] = "downloading"
         job["percent"] = 0
         _persist_queue_locked()
+        queue_left = len(ftp_download_queue)
+
+    started_at = time.time()
+    journal("FTP", "DÉBUT", job_id, f"{queue_left} en attente", f"{remote_path} → {local_path}")
 
     logging.getLogger(__name__).debug(f"[FTP RUN] connecting host={host}:{port} remote={remote_path} local={local_path}")
 
@@ -644,6 +650,14 @@ def _run_ftp_download_job(job_id):
         )
 
         logging.getLogger(__name__).debug(f"[FTP RUN] download complete job_id={job_id}")
+        elapsed = time.time() - started_at
+        try:
+            size = os.path.getsize(local_path)
+            speed = f", {human_size(size / max(elapsed, 1))}/s"
+        except OSError:
+            size, speed = None, ""
+        journal("FTP", "OK", job_id, "", f"{os.path.basename(local_path)} ({human_size(size)}, "
+                                         f"{human_duration(elapsed)}{speed})")
 
         with ftp_download_jobs_lock:
             job_entry = ftp_download_jobs.get(job_id)
@@ -670,6 +684,7 @@ def _run_ftp_download_job(job_id):
 
     except Exception as e:
         logging.getLogger(__name__).error(f"[FTP RUN ERROR] job_id={job_id} error={e}")
+        journal("FTP", "ERREUR", job_id, "", f"{os.path.basename(local_path)} : {e}")
 
         with ftp_download_jobs_lock:
             job_entry = ftp_download_jobs.get(job_id)

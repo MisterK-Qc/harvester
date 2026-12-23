@@ -299,6 +299,11 @@ def create_app():
         with app.app_context():
             start_ftp_queue_worker(app)
             setup_auto_mkv_hook(app)
+            from .routes.mkv_routes import restore_mkv_queue
+            try:
+                restore_mkv_queue(app)
+            except Exception as e:
+                app.logger.error("[MKV QUEUE] restauration échouée : %s", e)
             from .services.playlist_scheduler import start_playlist_scheduler
             start_playlist_scheduler(app)
             from .services.streaming_label_scheduler import start_streaming_label_scheduler

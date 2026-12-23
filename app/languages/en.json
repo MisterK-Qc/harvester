@@ -246,6 +246,7 @@
   "mkv.status_queued": "🕒 Queued",
   "mkv.status_processing": "⏳ Processing...",
   "mkv.sse_error": "Connection error (SSE)",
+  "mkv.sse_reconnecting": "Connection lost, reconnecting…",
   "mkv.invalid_destination": "❌ Invalid destination (see Config)",
   "mkv.cancel_failed": "Unable to cancel",
   "mkv.job_cancelled": "🛑 Job cancelled",

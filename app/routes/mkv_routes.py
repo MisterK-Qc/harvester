@@ -206,6 +206,90 @@ queue_worker_started = False
 
 _JOB_TTL_SECONDS = 3600  # purge jobs terminés après 1h
 
+# ── Persistance de la file MKV ────────────────────────────────────────────
+# La file et le job en cours vivaient en mémoire : un redémarrage du
+# conteneur (mise à jour, sauvegarde appdata nocturne…) coupait un dossier
+# de 700 épisodes sans trace. On sauvegarde le job en cours (avec la liste
+# des fichiers déjà traités) et les jobs en attente ; au démarrage ils sont
+# remis en file sous le même job_id et le job coupé reprend au fichier
+# interrompu (refait depuis le début : mkvmerge -o écrase la sortie partielle).
+from ..config_paths import CONFIG_DIR as _CONFIG_DIR
+from ..services.transfer_journal import journal, human_size, human_duration
+
+_MKV_QUEUE_STATE_FILE = os.path.join(_CONFIG_DIR, "mkv_queue_state.json")
+_MKV_PERSIST_FIELDS = (
+    "job_id", "relative_path", "src_path", "source_base_dir", "dst_dir",
+    "mkvmerge_path", "mkvpropedit_path", "is_series_category",
+    "forced_series_name", "language_overrides", "origin", "done_files",
+    "failed_files", "category",
+)
+_running_job: Optional[dict] = None  # job dépilé par le worker (pas dans job_queue)
+
+
+def _persist_mkv_queue_locked():
+    """Écrit le job en cours puis la file. Doit être appelé sous progress_lock."""
+    jobs = ([_running_job] if _running_job else []) + list(job_queue)
+    data = []
+    for job in jobs:
+        state = progress_data.get(job.get("job_id"), {})
+        if state.get("cancelled") or state.get("status") in ("cancelled", "done", "error"):
+            continue
+        data.append({k: job.get(k) for k in _MKV_PERSIST_FIELDS if k in job})
+    try:
+        tmp = _MKV_QUEUE_STATE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "jobs": data}, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, _MKV_QUEUE_STATE_FILE)
+    except Exception as e:  # ne jamais casser la file pour un souci d'écriture
+        logger.warning("[MKV QUEUE] persistance impossible : %s", e)
+
+
+def restore_mkv_queue(app):
+    """Remet en file les jobs MKV sauvegardés. Appelé une fois au démarrage."""
+    if not os.path.exists(_MKV_QUEUE_STATE_FILE):
+        return 0
+    try:
+        with open(_MKV_QUEUE_STATE_FILE, encoding="utf-8") as f:
+            saved = (json.load(f) or {}).get("jobs") or []
+    except Exception as e:
+        logger.warning("[MKV QUEUE] état illisible (%s), ignoré : %s", _MKV_QUEUE_STATE_FILE, e)
+        return 0
+
+    restored = 0
+    with progress_lock:
+        for job in saved:
+            job_id = job.get("job_id")
+            if not job_id or not job.get("src_path") or job_id in progress_data:
+                continue
+            if not os.path.exists(job["src_path"]):
+                logger.warning("[MKV QUEUE] source disparue, job %s abandonné : %s", job_id, job["src_path"])
+                journal("MKV", "ABANDON", job_id, "", f"source disparue : {job['src_path']}")
+                continue
+            done_count = len(job.get("done_files") or [])
+            progress_data[job_id] = {
+                "status": "pending",
+                "current": done_count,
+                "total": 0,
+                "percent": 0,
+                "done": False,
+                "cancelled": False,
+                "error": "",
+                "filename": job.get("relative_path", ""),
+                "category": job.get("category", ""),
+                "resumed": True,
+            }
+            cancel_flags[job_id] = False
+            job_queue.append(job)
+            restored += 1
+            journal("MKV", "REPRISE", job_id, f"{done_count} déjà faits",
+                    f"{job.get('relative_path', '')} (après redémarrage)")
+        _persist_mkv_queue_locked()
+
+    if restored:
+        logger.info("[MKV QUEUE] %d job(s) remis en file après redémarrage", restored)
+        _ensure_queue_worker_started(app)
+    return restored
+
 
 def _purge_old_mkv_jobs():
     """Supprime progress_data des jobs terminés > TTL. Doit être appelé sous progress_lock."""
@@ -277,24 +361,43 @@ def _set_job_state(job_id, **updates):
 
 
 def _enqueue_job(job):
+    job.setdefault("done_files", [])
     with progress_lock:
         _purge_old_mkv_jobs()
+        job.setdefault("category", progress_data.get(job["job_id"], {}).get("category", ""))
         job_queue.append(job)
+        _persist_mkv_queue_locked()
+    journal("MKV", "EN FILE", job["job_id"], "",
+            f"{job.get('relative_path', '')} → {job.get('dst_dir', '')}")
+
+
+def _finish_running_job(job_id):
+    """Le job courant est terminé (ok, erreur ou annulé) : il sort de l'état sauvegardé."""
+    global _running_job
+    with progress_lock:
+        if _running_job and _running_job.get("job_id") == job_id:
+            _running_job = None
+        _persist_mkv_queue_locked()
 
 
 def _pop_next_pending_job():
+    global _running_job
     with progress_lock:
+        skipped = False
         while job_queue:
             job = job_queue.popleft()  # O(1) vs list.pop(0) O(n)
             job_id = job["job_id"]
 
             state = progress_data.get(job_id, {})
-            if state.get("cancelled"):
-                continue
-            if state.get("status") == "cancelled":
+            if state.get("cancelled") or state.get("status") == "cancelled":
+                skipped = True
                 continue
 
+            _running_job = job
+            _persist_mkv_queue_locked()
             return job
+        if skipped:  # jobs annulés dépilés : état à jour
+            _persist_mkv_queue_locked()
     return None
 
 
@@ -430,10 +533,23 @@ def _queue_worker_loop(app):
 
             language_overrides = job.get("language_overrides") or {}
             origin = job.get("origin") or _detect_origin(src_path)
-            files_to_process = collect_video_files(src_path)
-            total = len(files_to_process)
+            all_files = collect_video_files(src_path)
+            total = len(all_files)
+            # Reprise après redémarrage : les fichiers déjà remuxés sont sautés
+            done_set = set(job.get("done_files") or [])
+            files_to_process = [f for f in all_files if f not in done_set]
+            offset = total - len(files_to_process)
+            job_started_at = time.time()
 
-            if not files_to_process:
+            resume_txt = ""
+            if offset and files_to_process:
+                resume_txt = f" (reprise à {os.path.basename(files_to_process[0])})"
+            journal("MKV", "DÉBUT JOB", job_id, f"{offset}/{total}",
+                    f"{job.get('relative_path', '')} → {dst_dir}{resume_txt}")
+
+            if not all_files:
+                journal("MKV", "ERREUR", job_id, "0/0", f"aucun fichier vidéo : {src_path}")
+                _finish_running_job(job_id)
                 _set_job_state(
                     job_id,
                     status="error",
@@ -452,18 +568,26 @@ def _queue_worker_loop(app):
             _set_job_state(
                 job_id,
                 status="running",
-                current=0,
+                current=offset,
                 total=total,
-                percent=0,
+                percent=int((offset / max(total, 1)) * 100),
                 done=False,
                 cancelled=False,
                 error="",
             )
 
             errors = []
+            # Persistés avec le job : le bilan final couvre aussi les fichiers
+            # traités avant un redémarrage.
+            failed_names = job.setdefault("failed_files", [])
+
+            def _mark_file_processed(_src):
+                # Sous progress_lock : le fichier ne sera pas refait à la reprise
+                job.setdefault("done_files", []).append(_src)
+                _persist_mkv_queue_locked()
 
             try:
-                for idx, src_file in enumerate(files_to_process, start=1):
+                for idx, src_file in enumerate(files_to_process, start=offset + 1):
                     with progress_lock:
                         if cancel_flags.get(job_id):
                             progress_data[job_id] = {
@@ -496,6 +620,9 @@ def _queue_worker_loop(app):
                         )
 
                         logger.info(f"[MKV] queue remux start | job={job_id} | src={src_file} | dst={dst_file}")
+                        file_started_at = time.time()
+                        journal("MKV", "FICHIER", job_id, f"{idx}/{total}",
+                                f"{os.path.basename(src_file)} → {dst_file}")
 
                         def _make_progress_cb(_job_id, _idx, _total):
                             def _cb(sub_pct):
@@ -520,8 +647,17 @@ def _queue_worker_loop(app):
                         )
 
                         percent = int((idx / max(total, 1)) * 100)
+                        try:
+                            # Le renommage scène peut avoir changé le nom : taille de la source
+                            size_txt = human_size(os.path.getsize(src_file))
+                        except OSError:
+                            size_txt = "?"
+                        journal("MKV", "OK", job_id, f"{idx}/{total}",
+                                f"{os.path.basename(src_file)} ({size_txt}, "
+                                f"{human_duration(time.time() - file_started_at)})")
 
                         with progress_lock:
+                            _mark_file_processed(src_file)
                             if cancel_flags.get(job_id):
                                 progress_data[job_id] = {
                                     **progress_data.get(job_id, {}),
@@ -569,8 +705,12 @@ def _queue_worker_loop(app):
                     except Exception as e:
                         logger.exception(f"[MKV] queued file failed | job={job_id} | src={src_file}")
                         errors.append(f"{os.path.basename(src_file)}: {e}")
+                        failed_names.append(os.path.basename(src_file))
+                        journal("MKV", "ERREUR", job_id, f"{idx}/{total}",
+                                f"{os.path.basename(src_file)} : {e}")
 
                         with progress_lock:
+                            _mark_file_processed(src_file)
                             progress_data[job_id] = {
                                 **progress_data.get(job_id, {}),
                                 "status": "running",
@@ -613,7 +753,17 @@ def _queue_worker_loop(app):
                         "finished_at": time.time(),
                     }
                     cancel_flags.pop(job_id, None)
-                    active_processes.pop(job_id, None)    
+                    active_processes.pop(job_id, None)
+
+            # Bilan du job (terminé, annulé ou planté) : il sort de l'état sauvegardé
+            final = progress_data.get(job_id, {})
+            final_status = {"done": "FIN JOB", "cancelled": "ANNULÉ"}.get(final.get("status"), "ÉCHEC JOB")
+            processed = len(job.get("done_files") or [])
+            journal("MKV", final_status, job_id, f"{final.get('current', 0)}/{total}",
+                    f"{processed - len(failed_names)} ok, {len(failed_names)} erreur(s), "
+                    f"{human_duration(time.time() - job_started_at)}"
+                    + (f" — en erreur : {', '.join(failed_names)}" if failed_names else ""))
+            _finish_running_job(job_id)
 
 @mkv_bp.route("/mkvtoolnix")
 def mkvtoolnix_dashboard():
@@ -952,6 +1102,7 @@ def cancel_mkv():
                 "cancelled": True,
                 "error": "",
             }
+            _persist_mkv_queue_locked()
 
         proc = active_processes.get(job_id)
 

@@ -250,6 +250,7 @@
     queued:            {{ t("mkv.status_queued")         | tojson }},
     processing:        {{ t("mkv.status_processing")     | tojson }},
     sse_error:         {{ t("mkv.sse_error")             | tojson }},
+    sse_reconnecting:  {{ t("mkv.sse_reconnecting")      | tojson }},
     invalid_dest:      {{ t("mkv.invalid_destination")   | tojson }},
     cancel_failed:     {{ t("mkv.cancel_failed")         | tojson }},
     job_cancelled:     {{ t("mkv.job_cancelled")         | tojson }},
@@ -259,6 +260,8 @@
     lang_added:        {{ t("mkv.lang_added")            | tojson }},
   };
   const activeStreams = {};
+  const sseLostSince = {};              // job_id → début de la coupure SSE
+  const SSE_RETRY_MAX_MS = 10 * 60 * 1000;  // redémarrage conteneur : ~1-3 min
   const globalProgress = document.getElementById('global-progress');
   const progressLabel = document.getElementById('progress-label');
 
@@ -405,12 +408,28 @@
       }
     };
 
+    es.onopen = () => { delete sseLostSince[id]; };
+
     es.onerror = () => {
       const state = row.dataset.state || '';
-      if (state !== 'done' && state !== 'cancelled' && state !== 'idle') {
-        setRowState(row, 'error', isFolder, { error: _t.sse_error });
-        if (progressLabel) progressLabel.textContent = '❌ ' + _t.sse_error;
+      if (state === 'done' || state === 'cancelled' || state === 'idle') { closeStream(id); return; }
+      // Connexion perdue (souvent un redémarrage du conteneur) : le serveur
+      // remet le job en file au démarrage sous le même id, on se reconnecte
+      // donc pendant SSE_RETRY_MAX_MS avant d'afficher l'erreur.
+      if (!sseLostSince[id]) sseLostSince[id] = Date.now();
+      if (Date.now() - sseLostSince[id] < SSE_RETRY_MAX_MS) {
+        if (progressLabel) progressLabel.textContent = '🔄 ' + _t.sse_reconnecting;
+        const statusCell = row.querySelector('.status');
+        if (statusCell) statusCell.textContent = '🔄 ' + _t.sse_reconnecting;
+        if (es.readyState === EventSource.CLOSED) {
+          closeStream(id);
+          setTimeout(() => { if (row.dataset.jobId === id) startSSE(id, row, isFolder); }, 5000);
+        }
+        return;  // readyState CONNECTING : le navigateur réessaie seul
       }
+      delete sseLostSince[id];
+      setRowState(row, 'error', isFolder, { error: _t.sse_error });
+      if (progressLabel) progressLabel.textContent = '❌ ' + _t.sse_error;
       closeStream(id);
     };
   }
