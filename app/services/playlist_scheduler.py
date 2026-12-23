@@ -97,7 +97,6 @@ def _run_sync(plex_token: str):
     from .playlist_service import (
         _get_local_server, _build_guid_index,
         _guid_lookup, _find_by_title, _find_episode, _find_season,
-        create_or_update_playlist,
     )
 
     cfg             = load_config()

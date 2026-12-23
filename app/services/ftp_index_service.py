@@ -5,7 +5,6 @@ import unicodedata
 import threading
 from datetime import datetime, timedelta
 from flask import current_app
-from flask import jsonify
 
 from app.config_paths import CACHE_DIR
 from app.services.ftp_service import get_ftp_client, ftp_walk_recursive
@@ -136,7 +135,7 @@ NOISE_WORDS = {
     "multi", "french", "truefrench", "vf", "vfq", "vf2", "vff", "vfi",
     "vostfr", "vo", "vof", "eng", "english", "fr",
     "x264", "x265", "h264", "h265", "hevc", "avc",
-    "aac", "ac3", "dd", "ddp", "ddp5", "ddp51", "truehd", "dts",
+    "aac", "ac3", "dd", "ddp5", "ddp51", "truehd", "dts",
     "hdma", "atmos", "10bit", "sdr",
     "1080p", "720p", "2160p", "480p", "480i", "4k",
     "proper", "repack", "readnfo", "extended", "unrated", "uncut",

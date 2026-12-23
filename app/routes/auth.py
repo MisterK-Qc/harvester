@@ -1,7 +1,5 @@
 from flask import Blueprint, current_app, render_template, request, redirect, url_for, session, jsonify
 from plexapi.myplex import MyPlexAccount
-from plexapi.exceptions import Unauthorized, BadRequest
-from requests.exceptions import HTTPError
 from ..services.plex_service import connect_to_server
 from ..services.config_service import load_config, update_config_key
 import logging

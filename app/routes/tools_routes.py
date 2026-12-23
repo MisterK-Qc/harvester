@@ -2,7 +2,6 @@ import re
 import json
 import logging
 import time
-import threading
 from pathlib import Path
 
 from flask import (

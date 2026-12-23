@@ -32,7 +32,7 @@ _STATUS_DIR = "/tmp/harvester_dash"
 
 
 def _status_file(cache_key):
-    h = hashlib.md5(cache_key.encode()).hexdigest()[:16]
+    h = hashlib.md5(cache_key.encode(), usedforsecurity=False).hexdigest()[:16]
     return os.path.join(_STATUS_DIR, f"status_{h}.json")
 
 

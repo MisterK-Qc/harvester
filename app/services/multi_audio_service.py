@@ -701,7 +701,7 @@ def _analyze_audio_sync(ref_path: Path, sec_path: Path,
     Retourne (0.0, 1.0) si numpy est absent ou si l'analyse échoue.
     """
     try:
-        import numpy as np
+        import numpy  # noqa: F401  (test de disponibilité)
     except ImportError:
         logger.warning("numpy non disponible — sync audio désactivé")
         return 0.0, 1.0
@@ -1030,7 +1030,7 @@ def _analyze_multi_segment_sync(
     # A large deviation means xcorr latched onto a spurious peak — using it as a
     # segment boundary would corrupt the atempo (e.g. a VAD probe just above 0.07
     # but 25 s off anchors a single-segment atempo that drifts throughout the episode).
-    if _reg_slope is not None and probes:
+    if _reg_slope is not None and _reg_intercept is not None and probes:
         REG_OUTLIER_SEC = 20.0
         pruned: list[tuple[float, float, float]] = []
         for t, f, c in probes:
@@ -1215,7 +1215,7 @@ def _apply_segmented_correction(source_path: Path, segments: list,
             _log(f"  ❌ Concat ffmpeg: {result.stderr[-300:]}")
             return False
     except subprocess.TimeoutExpired:
-        _log(f"  ❌ Concat timeout")
+        _log("  ❌ Concat timeout")
         return False
     return True
 
@@ -1583,7 +1583,7 @@ def _mux_multi_audio(
         cmd.append(str(sub_file))
 
     chosen = choose_default([p for _, _, p in default_slots], get_priority())
-    for k, (idx, tid, props) in enumerate(default_slots):
+    for k, (idx, tid, _props) in enumerate(default_slots):
         cmd[idx] = f"{tid}:{'yes' if k == chosen else 'no'}"
     if chosen is not None:
         props = default_slots[chosen][2]
@@ -2167,6 +2167,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
     # (manuel, ou langue principale choisie en auto), la langue demandée sert de base
     # dès qu'elle est dans la paire ; sinon elle ne gagne qu'à qualité égale ou meilleure.
     best = pair.reference
+    if best is None:
+        return False
     best_lang = pair.ref_lang
     _log(f"━━━ {pair.match_key} ({pair.match_type})")
     if preferred_ref_lang and preferred_ref_lang not in pair.files:
@@ -2387,7 +2389,7 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
 
     originals_dir.mkdir(parents=True, exist_ok=True)
     _apply_media_permissions(originals_dir, is_dir=True)
-    for lang, vinfo in {ref_lang: ref, **sec_items}.items():
+    for _lang, vinfo in {ref_lang: ref, **sec_items}.items():
         dest = originals_dir / vinfo.path.name
         if dest.exists():
             dest = originals_dir / f"{vinfo.path.stem}_dup{vinfo.path.suffix}"
@@ -2527,7 +2529,7 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
             else:
                 _log(tr("log.ma_pairs_found", v=len(all_pairs)))
 
-            for pair, d, eff_ref in all_pairs:
+            for pair, d, _eff_ref in all_pairs:
                 try:
                     ok = _merge_pair(pair, output_dir=d,
                                      originals_dir=d / "originals",

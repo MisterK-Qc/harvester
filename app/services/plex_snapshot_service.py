@@ -214,7 +214,7 @@ def _match_items(ref_items, cur_items):
                 by_title_year.setdefault((t, cur.get("year")), []).append(i)
 
     used = set()
-    pairs = [None] * len(ref_items)
+    pairs: list = [None] * len(ref_items)
 
     def _take(ref_idx, candidates):
         if not candidates:

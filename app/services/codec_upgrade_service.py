@@ -238,7 +238,7 @@ def _service_signature(services) -> str:
     raw = json.dumps(
         sorted((s["tag"], sorted(s.get("codecs", [])), sorted(s.get("hdr_codecs", []))) for s in services)
     )
-    return hashlib.sha1(raw.encode()).hexdigest()[:12]
+    return hashlib.sha1(raw.encode(), usedforsecurity=False).hexdigest()[:12]
 
 
 # ─── Vérifiés / ignorés ─────────────────────────────────────────────────────
@@ -429,7 +429,7 @@ def compute_upgrades(items, ftp_ids=None):
     config = load_services_config()
     services = config["services"]
     recheck_days = int(config.get("recheck_days", 90))
-    max_rank = CODEC_RANK.get(config.get("max_codec"), CODEC_RANK["av1"])
+    max_rank = CODEC_RANK.get(config.get("max_codec") or "av1", CODEC_RANK["av1"])
     skips = load_skips()
     now = datetime.now(timezone.utc)
 
@@ -455,7 +455,7 @@ def compute_upgrades(items, ftp_ids=None):
         friends = {}
 
     rows, hidden = [], 0
-    summary = {lvl: {"count": 0, "gain": 0} for lvl in LEVEL_ORDER}
+    summary: dict[str, dict] = {lvl: {"count": 0, "gain": 0} for lvl in LEVEL_ORDER}
 
     for item in items:
         cur = normalize_codec(item.get("codec"))
@@ -487,7 +487,7 @@ def compute_upgrades(items, ftp_ids=None):
         # Preuves
         my_res = item.get("resolution") or 0
 
-        def res_ok(r):
+        def res_ok(r, my_res=my_res):
             # une preuve en résolution inférieure ne compte pas (tolérance 1080 vs 960/1040…)
             return not r or not my_res or r >= my_res * 0.85
 

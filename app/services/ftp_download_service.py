@@ -355,7 +355,7 @@ def _build_local_path(filename, media_type="movie", ftp_id=None, season=None, ep
     if create_dirs:
         os.makedirs(local_dir, exist_ok=True)
         try:
-            os.chmod(local_dir, 0o777)
+            os.chmod(local_dir, 0o777)  # nosec B103 : partage Unraid (nobody:users), accès voulu
         except Exception:
             pass
     return os.path.join(local_dir, filename), filename

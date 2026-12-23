@@ -60,3 +60,4 @@ def human_size(num_bytes: int) -> str:
                 return f"{int(size)} {unit}"
             return f"{size:.1f} {unit}"
         size /= 1024.0
+    return f"{size:.1f} {units[-1]}"

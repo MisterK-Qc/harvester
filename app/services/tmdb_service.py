@@ -48,7 +48,7 @@ def safe_tmdb_get(url, params, timeout=15):
             logging.debug(f"[TMDB] retry failed for {url} with {variant}: {e}")
             last_error = e
 
-    raise last_error
+    raise last_error or RuntimeError(f"[TMDB] échec pour {url}")
 
 def normalize_service_name(name):
     if not name:

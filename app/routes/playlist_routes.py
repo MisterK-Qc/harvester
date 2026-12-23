@@ -239,6 +239,8 @@ def plex_episodes(plex_key):
     if not session.get("logged_in"):
         return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
     plex_token = get_plex_token()
+    if not plex_token:
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
     try:
         plex = _get_local_server(plex_token)
         show = plex.fetchItem(plex_key)
@@ -266,6 +268,8 @@ def plex_search():
     if not session.get("logged_in"):
         return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
     plex_token = get_plex_token()
+    if not plex_token:
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
     q       = (request.args.get("q") or "").strip()
     libtype = (request.args.get("type") or "").strip()
     if not q:
@@ -486,6 +490,8 @@ def list_plex_playlists():
     if not session.get("logged_in"):
         return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
     plex_token = get_plex_token()
+    if not plex_token:
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
     try:
         plex = _get_local_server(plex_token)
         playlists = plex.playlists()
@@ -511,6 +517,8 @@ def plex_playlist_items_by_key(playlist_key):
     if not session.get("logged_in"):
         return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
     plex_token = get_plex_token()
+    if not plex_token:
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
     try:
         plex     = _get_local_server(plex_token)
         playlist = plex.fetchItem(playlist_key)

@@ -13,7 +13,7 @@ import re
 
 from plexapi.myplex import MyPlexAccount
 
-from .plex_service import normalize_name, connect_to_server
+from .plex_service import connect_to_server
 from app.i18n import tr
 
 logger = logging.getLogger(__name__)

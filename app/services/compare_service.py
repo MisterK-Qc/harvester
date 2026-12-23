@@ -236,9 +236,6 @@ def _compute_quality_flags(remote, local, comparison_settings):
     r_codec = remote.get("codec")
     l_codec = local.get("codec")
 
-    res_mode = comparison_settings.get("resolution_filter_mode", "none")
-    use_res = (res_mode != "none")
-
     use_bitrate = bool(comparison_settings.get("use_bitrate", False))
     min_bitrate_diff_pct = float(comparison_settings.get("min_bitrate_diff_pct", 10.0))
     ignore_transcoded = bool(comparison_settings.get("ignore_transcoded", False))

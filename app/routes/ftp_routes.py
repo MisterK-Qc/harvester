@@ -2,7 +2,6 @@ from flask import Blueprint, request, jsonify, current_app, session
 
 from app.services.ftp_index_service import (
     build_ftp_index,
-    ensure_ftp_index,
     load_ftp_index,
     ftp_index_status,
     ftp_index_statuses,

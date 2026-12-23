@@ -163,7 +163,7 @@ def _run_playlist(playlist: dict, output_dir, audio_format, bitrate, threads,
             deadline = time.monotonic() + SUBPROCESS_TIMEOUT_S
             timed_out = False
 
-            for line in proc.stdout:
+            for line in proc.stdout or ():
                 line = line.rstrip()
                 if line:
                     output_lines.append(line)
@@ -211,16 +211,16 @@ def _fix_output_permissions(output_dir):
     puisse ensuite les gérer/supprimer (même logique que le téléchargement FTP).
     """
     try:
-        os.chmod(output_dir, 0o777)
+        os.chmod(output_dir, 0o777)  # nosec B103 : partage Unraid (nobody:users), accès voulu
         for root, dirs, files in os.walk(output_dir):
             for d in dirs:
                 try:
-                    os.chmod(os.path.join(root, d), 0o777)
+                    os.chmod(os.path.join(root, d), 0o777)  # nosec B103 : partage Unraid (nobody:users), accès voulu
                 except Exception:
                     pass
             for f in files:
                 try:
-                    os.chmod(os.path.join(root, f), 0o666)
+                    os.chmod(os.path.join(root, f), 0o666)  # nosec B103 : partage Unraid (nobody:users), accès voulu
                 except Exception:
                     pass
     except Exception:

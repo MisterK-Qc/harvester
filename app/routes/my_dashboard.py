@@ -10,7 +10,7 @@ from ..services.plex_label_service import STREAMING_PROVIDERS_CA
 
 # Seuls ces labels comptent comme « services » dans les stats (exclut overlay, labels Kometa, etc.)
 _KNOWN_SERVICE_LABELS = {normalize_service_name(n) for n in STREAMING_PROVIDERS_CA.values()}
-from ..services.stats_service import normalize_genre, parse_resolution, build_empty_stats, build_stats_context
+from ..services.stats_service import normalize_genre, parse_resolution, build_stats_context
 from ..services.cache_service import load_cache, save_cache, is_cache_valid
 from ..services.plex_token_service import get_plex_token
 from ..services.codec_upgrade_service import (

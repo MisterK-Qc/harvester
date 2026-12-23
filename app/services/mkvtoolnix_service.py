@@ -1036,7 +1036,7 @@ def remux_file(
     cancel_flags=None,
     progress_lock=None,
     progress_callback=None,
-    language_overrides: dict = None,
+    language_overrides: Optional[dict] = None,
     origin: str = "local",
 ) -> None:
     """
@@ -1104,11 +1104,6 @@ def remux_file(
         selected_remuxed_track = None
 
         if target_track:
-            target_props = target_track.get("properties", {}) or {}
-            target_name_l = (target_props.get("track_name") or "").lower()
-            target_lang_ietf = (target_props.get("language_ietf") or "").lower()
-            target_lang = (target_props.get("language") or "").lower()
-
             # Tente d'abord de retrouver exactement la même piste après remux
             for rt in remuxed_audio_tracks:
                 if _is_same_track(rt, target_track):

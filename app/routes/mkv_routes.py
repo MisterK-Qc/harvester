@@ -581,7 +581,7 @@ def _queue_worker_loop(app):
             # traités avant un redémarrage.
             failed_names = job.setdefault("failed_files", [])
 
-            def _mark_file_processed(_src):
+            def _mark_file_processed(_src, job=job):
                 # Sous progress_lock : le fichier ne sera pas refait à la reprise
                 job.setdefault("done_files", []).append(_src)
                 _persist_mkv_queue_locked()
@@ -772,12 +772,11 @@ def mkvtoolnix_dashboard():
 
     # 0) Présence MKVToolNix
     mkvmerge_path, mkvpropedit_path = get_mkvtoolnix_binaries(current_app.config)
-    mkvtoolnix_configured = bool(mkvmerge_path and mkvpropedit_path)
 
     destinations = current_app.config.get("DESTINATIONS_MKV", {}) or {}
     source_dirs = current_app.config.get("MKV_SOURCE_DIRS", []) or []
 
-    if not mkvtoolnix_configured:
+    if not (mkvmerge_path and mkvpropedit_path):
         source_space = [get_disk_usage_info(src) for src in source_dirs]
         destination_space = {name: get_disk_usage_info(path) for name, path in destinations.items()}
 

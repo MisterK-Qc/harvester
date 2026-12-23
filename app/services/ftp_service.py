@@ -1,5 +1,5 @@
 import os
-import ftplib
+import ftplib  # nosec B402 : FTP_TLS si configuré, FTP simple sinon (choix du serveur)
 from flask import current_app
 
 
@@ -10,7 +10,7 @@ def get_ftp_client(host, port=21, username="", password="", use_tls=False, passi
         ftp.login(username, password)
         ftp.prot_p()
     else:
-        ftp = ftplib.FTP()
+        ftp = ftplib.FTP()  # nosec B321
         ftp.connect(host, int(port), timeout=timeout)
         ftp.login(username, password)
 
