@@ -109,6 +109,116 @@ def _restore_queue():
     return restored
 
 
+# ── Historique des téléchargements terminés ──────────────────────────────
+# Les jobs terminés ne restent qu'une heure en mémoire (_JOB_TTL_SECONDS) et le
+# fichier peut ensuite être déplacé (remux, import Plex) : on garde donc, par
+# chemin FTP, la trace des téléchargements réussis pour pouvoir afficher
+# « Téléchargé » d'un jour à l'autre.
+_HISTORY_FILE = os.path.join(_CONFIG_DIR, "ftp_download_history.json")
+_HISTORY_MAX = 5000
+_history_lock = threading.Lock()
+_history_cache = None
+
+
+def _load_history_locked():
+    global _history_cache
+    if _history_cache is None:
+        import json
+        try:
+            with open(_HISTORY_FILE, encoding="utf-8") as f:
+                _history_cache = (json.load(f) or {}).get("done") or {}
+        except FileNotFoundError:
+            _history_cache = {}
+        except Exception as e:
+            logging.getLogger(__name__).warning("[FTP HISTORY] illisible, ignoré : %s", e)
+            _history_cache = {}
+    return _history_cache
+
+
+def _record_download_done(job):
+    import json
+    remote_path = job.get("remote_path")
+    if not remote_path:
+        return
+    with _history_lock:
+        hist = _load_history_locked()
+        hist[remote_path] = {
+            "filename": job.get("filename"),
+            "ftp_id": job.get("ftp_id"),
+            "finished_at": time.time(),
+        }
+        if len(hist) > _HISTORY_MAX:
+            for key in sorted(hist, key=lambda k: hist[k].get("finished_at") or 0)[: len(hist) - _HISTORY_MAX]:
+                del hist[key]
+        try:
+            tmp = _HISTORY_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "done": hist}, f, ensure_ascii=False)
+            os.replace(tmp, _HISTORY_FILE)
+        except Exception as e:
+            logging.getLogger(__name__).warning("[FTP HISTORY] écriture impossible : %s", e)
+
+
+def get_status_for_remote_paths(remote_paths):
+    """État de téléchargement par chemin FTP : job en mémoire (file, en cours,
+    terminé récemment) sinon historique persistant, sinon « idle »."""
+    wanted = {p for p in (remote_paths or []) if p}
+    out = {}
+    with ftp_download_jobs_lock:
+        positions = {jid: i + 1 for i, jid in enumerate(ftp_download_queue)}
+        # Le job le plus récent l'emporte (dict ordonné par insertion).
+        for jid, entry in ftp_download_jobs.items():
+            job = entry.get("job", {})
+            rp = job.get("remote_path")
+            if rp not in wanted:
+                continue
+            out[rp] = {
+                "job_id": jid,
+                "status": job.get("status", "idle"),
+                "progress": job.get("percent", 0),
+                "queue_position": positions.get(jid) if job.get("status") == "queued" else None,
+                "error": job.get("error"),
+            }
+    with _history_lock:
+        hist = _load_history_locked()
+        for rp in wanted:
+            cur = out.get(rp)
+            if (cur is None or cur["status"] in ("cancelled", "error")) and rp in hist:
+                out[rp] = {"job_id": None, "status": "done", "progress": 100,
+                           "queue_position": None, "error": None,
+                           "finished_at": hist[rp].get("finished_at")}
+    for rp in wanted:
+        out.setdefault(rp, {"job_id": None, "status": "idle", "progress": 0,
+                            "queue_position": None, "error": None})
+    return out
+
+
+def list_download_jobs():
+    """Jobs connus en mémoire (en file, en cours, terminés depuis < 1 h),
+    en cours d'abord, puis la file dans l'ordre, puis les terminés récents."""
+    with ftp_download_jobs_lock:
+        positions = {jid: i + 1 for i, jid in enumerate(ftp_download_queue)}
+        rows = []
+        for jid, entry in ftp_download_jobs.items():
+            job = entry.get("job", {})
+            st = job.get("status", "idle")
+            rows.append({
+                "job_id": jid,
+                "filename": job.get("filename"),
+                "remote_path": job.get("remote_path"),
+                "status": st,
+                "progress": job.get("percent", 0),
+                "queue_position": positions.get(jid) if st == "queued" else None,
+                "error": job.get("error"),
+                "finished_at": entry.get("finished_at"),
+            })
+    order = {"downloading": 0, "queued": 1}
+    rows.sort(key=lambda r: (order.get(r["status"], 2),
+                             r["queue_position"] or 0,
+                             -(r["finished_at"] or 0)))
+    return rows
+
+
 def register_post_download_hook(fn):
     """
     Enregistre une fonction appelée après chaque téléchargement réussi.
@@ -667,6 +777,9 @@ def _run_ftp_download_job(job_id):
                 job_entry["job"]["error"] = None
                 job_entry["finished_at"] = time.time()
             _persist_queue_locked()
+            done_job = dict(job_entry["job"]) if job_entry else None
+        if done_job:
+            _record_download_done(done_job)
 
         # Hook post-téléchargement (ex: auto-remux MKV)
         if _post_download_hook:

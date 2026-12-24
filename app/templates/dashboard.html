@@ -557,6 +557,7 @@ async function ignoreItem(title, type, btn) {
   <header>
     <h1>{{ t("app.title") }}</h1>
     <div class="button-group">
+      <button type="button" class="button-secondary btn-fs-toggle">{{ t("tools.nav_ftp_search") }}<span class="fs-toggle-count" style="display:none"></span></button>
       <a href="{{ url_for('dashboard.dashboard', refresh='true') }}" class="button-secondary">{{ t("header.refresh") }}</a>
     </div>
   </header>
@@ -705,6 +706,11 @@ async function ignoreItem(title, type, btn) {
                           <button type="button" class="queue-move-btn" onclick="moveDown('{{ job_id }}')" title="{{ t('dashboard.queue_down') }}">▼</button>
                         {% endif %}
                       </div>
+                      {% set fs_is_show = (item.type or lib.type) == 'show' %}
+                      <button type="button" class="btn-fs-row"
+                        data-fs-query="{{ item.title }}{% if item.year and not fs_is_show %} {{ item.year }}{% endif %}"
+                        data-fs-type="{{ 'episode' if fs_is_show else 'movie' }}"
+                        title="{{ t('dashboard.fs_row_title') }}">🔎</button>
                       <button class="btn btn-sm btn-ignore"
                         data-title="{{ item.title | e }}"
                         data-type="{{ item.type or lib.type }}">{{ t("dashboard.btn_ignore") }}</button>
@@ -848,6 +854,11 @@ async function ignoreItem(title, type, btn) {
                           <button type="button" class="queue-move-btn" onclick="moveDown('{{ job_id }}')" title="{{ t('dashboard.queue_down') }}">▼</button>
                         {% endif %}
                       </div>
+                      {% set fs_is_show = (item.type or lib.type) == 'show' %}
+                      <button type="button" class="btn-fs-row"
+                        data-fs-query="{{ item.title }}{% if item.year and not fs_is_show %} {{ item.year }}{% endif %}"
+                        data-fs-type="{{ 'episode' if fs_is_show else 'movie' }}"
+                        title="{{ t('dashboard.fs_row_title') }}">🔎</button>
                       <button class="btn btn-sm btn-ignore"
                         data-title="{{ item.title | e }}"
                         data-type="{{ item.type or lib.type }}">{{ t("dashboard.btn_ignore") }}</button>
@@ -926,4 +937,5 @@ async function ignoreItem(title, type, btn) {
     {% endfor %}
   </div>
 {% endif %}
+{% if not loading %}{% include "_ftp_search_drawer.html" %}{% endif %}
 {% endblock %}

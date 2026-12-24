@@ -21,6 +21,8 @@ from app.services.ftp_download_service import (
     move_ftp_job_down,
     _daily_counter,
     _daily_counter_lock,
+    get_status_for_remote_paths,
+    list_download_jobs,
 )
 
 from app.services.ignore_service import (
@@ -126,10 +128,28 @@ def search():
         return jsonify({"ok": True, "results": []})
 
     try:
-        return jsonify({"ok": True, "results": search_ftp_index(q, media_type)})
+        results = search_ftp_index(q, media_type)
+        statuses = get_status_for_remote_paths([r["path"] for r in results])
+        for r in results:
+            r["dl"] = statuses.get(r["path"])
+        return jsonify({"ok": True, "results": results})
     except Exception as e:
         current_app.logger.exception("[FTP SEARCH] %s", q)
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@ftp_bp.route("/status_by_paths", methods=["POST"])
+def status_by_paths():
+    """État de téléchargement (file / en cours / téléchargé) par chemin FTP."""
+    data = request.get_json() or {}
+    paths = [p for p in (data.get("paths") or []) if isinstance(p, str)][:500]
+    return jsonify({"ok": True, "statuses": get_status_for_remote_paths(paths)})
+
+
+@ftp_bp.route("/jobs", methods=["GET"])
+def jobs():
+    """Téléchargements en file, en cours et terminés récemment."""
+    return jsonify({"ok": True, "jobs": list_download_jobs()})
 
 
 @ftp_bp.route("/queue_download", methods=["POST"])
