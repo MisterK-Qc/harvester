@@ -6,6 +6,7 @@ from app.services.ftp_index_service import (
     ftp_index_status,
     ftp_index_statuses,
     ftp_index_lock,
+    search_ftp_index,
 )
 
 from app.services.ftp_download_service import (
@@ -109,6 +110,26 @@ def index_status():
         "generated_at": data.get("generated_at"),
         "ftp_id": ftp_id,
     })
+
+
+@ftp_bp.route("/search", methods=["GET"])
+def search():
+    """Recherche manuelle dans les index FTP (titre ou nom de fichier)."""
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+
+    q = (request.args.get("q") or "").strip()
+    media_type = (request.args.get("type") or "").strip()
+    if media_type not in ("", "movie", "episode"):
+        media_type = ""
+    if len(q) < 2:
+        return jsonify({"ok": True, "results": []})
+
+    try:
+        return jsonify({"ok": True, "results": search_ftp_index(q, media_type)})
+    except Exception as e:
+        current_app.logger.exception("[FTP SEARCH] %s", q)
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 @ftp_bp.route("/queue_download", methods=["POST"])

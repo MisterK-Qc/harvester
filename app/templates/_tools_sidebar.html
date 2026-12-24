@@ -42,6 +42,10 @@
      class="tools-sidebar-item {% if active_tool == 'music_codec' %}active{% endif %}">
     {{ t("tools.nav_music_codec") }}
   </a>
+  <a href="{{ url_for('tools.tools_page', tool='ftp_search') }}"
+     class="tools-sidebar-item {% if active_tool == 'ftp_search' %}active{% endif %}">
+    {{ t("tools.nav_ftp_search") }}
+  </a>
   <a href="{{ url_for('tools.tools_page', tool='language_fix') }}"
      class="tools-sidebar-item {% if active_tool == 'language_fix' %}active{% endif %}">
     {{ t("tools.nav_language_fix") }}

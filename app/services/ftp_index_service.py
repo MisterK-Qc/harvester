@@ -351,12 +351,44 @@ def normalize_series_for_matching(title):
         return ""
 
     tokens = []
-    for tok in norm.split():
+    for tok in _merge_possessive_s(norm.split()):
         tok = SERIES_TOKEN_EQUIVALENTS.get(tok, tok)
         tok = _roman_to_int_token(tok)
         tokens.append(tok)
 
     return " ".join(tokens).strip()
+
+
+MOVIE_NUMBER_WORDS = {
+    "eleven": "11", "twelve": "12", "thirteen": "13", "fourteen": "14",
+    "fifteen": "15", "sixteen": "16", "seventeen": "17", "eighteen": "18",
+    "nineteen": "19", "twenty": "20",
+}
+
+
+def _merge_possessive_s(tokens):
+    """Rend comparables les possessifs anglais et les pluriels.
+
+    « Wayne's World » donne « wayne s world » (apostrophe → espace), le release
+    « Waynes.World » donne « waynes world », et « Monty.Python » n'a pas de
+    possessif du tout. On recolle le « s » isolé au mot précédent, puis on
+    retire le « s » final des mots de plus de 3 lettres : les trois formes
+    convergent (« wayne », « python »). Appliqué identiquement des deux côtés.
+    """
+    merged = []
+    for tok in tokens:
+        if tok == "s" and merged and not merged[-1].isdigit():
+            merged[-1] += "s"
+        else:
+            merged.append(tok)
+
+    out = []
+    for tok in merged:
+        tok = MOVIE_NUMBER_WORDS.get(tok, tok)
+        if len(tok) > 3 and tok.endswith("s") and not tok.endswith("ss") and not tok.isdigit():
+            tok = tok[:-1]
+        out.append(tok)
+    return out
 
 
 def title_tokens(title):
@@ -365,7 +397,7 @@ def title_tokens(title):
         return []
 
     return [
-        tok for tok in norm.split()
+        tok for tok in _merge_possessive_s(norm.split())
         if tok and tok not in MOVIE_STOPWORDS
     ]
 
@@ -376,7 +408,7 @@ def series_title_tokens(title):
         return []
 
     return [
-        tok for tok in norm.split()
+        tok for tok in _merge_possessive_s(norm.split())
         if tok and tok not in MOVIE_STOPWORDS
     ]
 
@@ -387,7 +419,7 @@ def series_match_tokens(title):
         return []
 
     return [
-        tok for tok in norm.split()
+        tok for tok in _merge_possessive_s(norm.split())
         if tok and tok not in SERIES_STOPWORDS
     ]
 
@@ -1258,6 +1290,10 @@ def ftp_index_is_stale(data, ftp_id: str | None = None):
 
 
 
+MOVIE_MIN_SCORE = 60
+MOVIE_YEAR_MISMATCH_MAX_CONF = 45
+
+
 def confidence_from_score(score, variant_type="full"):
     if score >= 220:
         conf = 99
@@ -1337,8 +1373,11 @@ def find_ftp_matches_for_movie(title, year=None, ftp_ids=None):
             similarity = token_set_similarity(wanted_tokens, item_tokens)
 
             score = 0
+            year_mismatch = False
 
-            if wanted_norm == item_title:
+            # Comparaison sur les tokens (possessifs recollés, stopwords retirés)
+            # plutôt que sur les chaînes normalisées : « wayne s world » ≡ « waynes world ».
+            if wanted_tokens == item_tokens:
                 score += 140 if variant_type == "full" else 95
 
             if set(wanted_tokens).issubset(set(item_tokens)):
@@ -1356,6 +1395,12 @@ def find_ftp_matches_for_movie(title, year=None, ftp_ids=None):
                     score += 15
                 else:
                     score -= 80
+                    year_mismatch = True
+
+            # Score trop faible : ce n'est pas le film (ex. « The World's End »
+            # proposé à 50 % pour « Wayne's World » avec un score de -1).
+            if score < MOVIE_MIN_SCORE:
+                continue
 
             min_common = 1 if len(wanted_tokens) <= 2 else 2
             min_containment = 0.60 if variant_type == "full" else 0.90
@@ -1367,6 +1412,10 @@ def find_ftp_matches_for_movie(title, year=None, ftp_ids=None):
                 continue
 
             confidence = confidence_from_score(score, variant_type)
+            if year_mismatch:
+                # Même titre mais autre année = souvent un remake (Dune 1984 / 2021) :
+                # ne jamais l'afficher comme une correspondance sûre.
+                confidence = min(confidence, MOVIE_YEAR_MISMATCH_MAX_CONF)
 
             result = {
                 "item": item,
@@ -1374,16 +1423,22 @@ def find_ftp_matches_for_movie(title, year=None, ftp_ids=None):
                 "confidence": confidence,
                 "variant_type": variant_type,
                 "common_tokens": common,
+                "year_mismatch": year_mismatch,
             }
 
-            if best_result is None or result["score"] > best_result["score"]:
+            if best_result is None or (not result["year_mismatch"], result["score"]) > (
+                not best_result["year_mismatch"], best_result["score"]
+            ):
                 best_result = result
 
         if best_result:
             matches.append(best_result)
 
+    # Une année cohérente passe toujours avant une année discordante
+    # (Halloween 1978 ne doit pas proposer Halloween 2018 en premier).
     matches.sort(
         key=lambda x: (
+            not x["year_mismatch"],
             x["score"],
             x["item"].get("detect_confidence", 0),
             x["item"].get("size", 0)
@@ -1490,3 +1545,120 @@ def find_ftp_match_for_episode(show_title, season, episode, ftp_ids=None):
         )
 
     return candidates[0]["item"] if candidates else None
+
+# ─── Recherche manuelle dans les index FTP ──────────────────────────────────
+
+_EPISODE_QUERY_RE = re.compile(r"(?i)\bS(\d{1,2})[.\- _]?E(\d{1,3})\b")
+_search_haystack_cache: dict = {}
+_search_haystack_lock = threading.Lock()
+
+
+def _search_haystacks(ftp_id: str):
+    """Tokens de recherche (nom de fichier + titre de série) de chaque item,
+    mis en cache tant que l'index du serveur ne change pas."""
+    data, _, _, _ = _get_ftp_index_cached(ftp_id)
+    key = id(data)
+    with _search_haystack_lock:
+        cached = _search_haystack_cache.get(ftp_id)
+        if cached and cached[0] == key:
+            return cached[1]
+
+    rows = []
+    for item in data.get("items", []):
+        name = item.get("name") or ""
+        if not is_video_file(name):
+            continue
+        toks = set(title_tokens(_remove_extension(name)))
+        # Pour un épisode, la pertinence se mesure sur le titre de la série
+        # (sinon le titre de chaque épisode change l'ordre d'une même saison).
+        rank_len = len(toks)
+        if item.get("series_title"):
+            series_toks = set(title_tokens(item["series_title"]))
+            toks |= series_toks
+            rank_len = len(series_toks) or rank_len
+        rows.append((item, toks, name.lower(), rank_len))
+
+    with _search_haystack_lock:
+        _search_haystack_cache[ftp_id] = (key, rows)
+    return rows
+
+
+def search_ftp_index(query, media_type="", ftp_ids=None, limit=60):
+    """Recherche libre (titre ou nom de fichier complet) dans les index FTP.
+
+    Tous les mots du titre doivent être présents. L'année et un marqueur
+    SxxEyy dans la requête servent de filtre/bonus. `media_type` : "" (tous),
+    "movie" ou "episode".
+    """
+    raw = str(query or "").strip()
+    if not raw:
+        return []
+
+    raw_lower = raw.lower()
+    q_tokens = set(title_tokens(_remove_extension(raw)))
+    q_year = extract_year(raw)
+    ep = _EPISODE_QUERY_RE.search(raw)
+    q_season, q_episode = (int(ep.group(1)), int(ep.group(2))) if ep else (None, None)
+
+    results = []
+    for srv in _get_servers_for_search(ftp_ids):
+        for item, toks, name_lower, rank_len in _search_haystacks(srv["id"]):
+            item_type = item.get("media_type")
+            is_episode = item_type == "episode" or item.get("episode") is not None
+            if media_type == "movie" and is_episode:
+                continue
+            if media_type == "episode" and not is_episode:
+                continue
+
+            exact = name_lower == raw_lower or _remove_extension(name_lower) == _remove_extension(raw_lower)
+            if not exact:
+                if q_tokens:
+                    if not q_tokens.issubset(toks):
+                        continue
+                elif raw_lower not in name_lower:
+                    continue
+                if q_season is not None:
+                    try:
+                        same_ep = (int(item.get("season")), int(item.get("episode"))) == (q_season, q_episode)
+                    except (TypeError, ValueError):
+                        same_ep = False
+                    if not same_ep:
+                        continue
+
+            score = 1000 if exact else 0
+            # Moins il y a de mots en trop, plus c'est pertinent.
+            score += int(100 * min(len(q_tokens) / max(rank_len, 1), 1)) if q_tokens else 0
+            if q_year and item.get("year"):
+                score += 50 if int(item["year"]) == q_year else -30
+
+            results.append({
+                "name": item.get("name"),
+                "path": item.get("path"),
+                "size": item.get("size") or 0,
+                "ftp_id": srv["id"],
+                "ftp_name": srv.get("name") or srv["id"],
+                "media_type": "episode" if is_episode else "movie",
+                "year": item.get("year"),
+                "season": item.get("season"),
+                "episode": item.get("episode"),
+                "series_title": item.get("series_title"),
+                "_score": score,
+            })
+
+    def _ep_num(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return 0
+
+    # Pertinence d'abord, puis ordre naturel série > saison > épisode, puis plus gros fichier.
+    results.sort(key=lambda r: (
+        -r["_score"],
+        (r["series_title"] or "").lower(),
+        _ep_num(r["season"]),
+        _ep_num(r["episode"]),
+        -r["size"],
+    ))
+    for r in results:
+        r.pop("_score", None)
+    return results[:limit]

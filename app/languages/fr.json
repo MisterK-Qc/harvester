@@ -741,6 +741,13 @@
   "tools.lf_choose_lang": "Choisis au moins une langue à corriger.",
   "tools.lf_fixing": "Correction en cours…",
   "tools.lf_fixed": "✅ Fichier corrigé — analyse Plex lancée, la langue affichée sera à jour dans quelques secondes.",
+  "tools.nav_ftp_search": "🔎 Recherche FTP",
+  "tools.fs_desc": "Cherche un film ou un épisode directement dans les index FTP, par titre ou par <b>nom de fichier exact</b> (copié du Plex d'un ami, par exemple), puis ajoute-le à la file de téléchargement. La file respecte la plage horaire configurée.",
+  "tools.fs_search_label": "Titre ou nom de fichier",
+  "tools.fs_search_placeholder": "Ex. Wayne's World 1992, Waynes.World.1992.MULTi.1080p.BluRay.x264-FiDELiO.mkv, Letterkenny S01E04",
+  "tools.fs_add_queue": "➕ File d'attente",
+  "tools.fs_window_note": "⏰ Hors plage de téléchargement : les ajouts démarreront dans la prochaine plage ({start} → {end}).",
+  "tools.fs_count": "{n} résultat(s)",
   "tools.ma_mark_custom": "Marquer « Custom »",
   "tools.ma_mark_custom_hint": "Ajoute un tag dans le MKV et « (synchro) » au nom de la piste ajoutée ; Rename Scene ajoutera alors « Custom » après la source.",
 

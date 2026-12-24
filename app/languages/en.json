@@ -741,6 +741,13 @@
   "tools.lf_choose_lang": "Choose at least one language to fix.",
   "tools.lf_fixing": "Fixing…",
   "tools.lf_fixed": "✅ File fixed — Plex analysis started, the displayed language will update in a few seconds.",
+  "tools.nav_ftp_search": "🔎 FTP search",
+  "tools.fs_desc": "Search the FTP indexes for a movie or episode, by title or by <b>exact file name</b> (copied from a friend's Plex, for example), then add it to the download queue. The queue honours the configured download window.",
+  "tools.fs_search_label": "Title or file name",
+  "tools.fs_search_placeholder": "E.g. Wayne's World 1992, Waynes.World.1992.MULTi.1080p.BluRay.x264-FiDELiO.mkv, Letterkenny S01E04",
+  "tools.fs_add_queue": "➕ Queue",
+  "tools.fs_window_note": "⏰ Outside the download window: added items will start in the next window ({start} → {end}).",
+  "tools.fs_count": "{n} result(s)",
   "tools.ma_mark_custom": "Mark as \"Custom\"",
   "tools.ma_mark_custom_hint": "Adds a tag to the MKV and \"(synced)\" to the added track name; Rename Scene will then add \"Custom\" after the source.",
 
