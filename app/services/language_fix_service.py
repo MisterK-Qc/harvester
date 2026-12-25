@@ -9,6 +9,8 @@ Plex, d'où cet outil.
 import logging
 import os
 import re
+import shutil
+import subprocess
 import threading
 import time
 
@@ -138,24 +140,109 @@ _LANG_RE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}")
 
 
 def validate_edits(edits) -> list:
-    """Normalise et valide [{track_index, lang}] ; lève ValueError si invalide."""
+    """
+    Normalise et valide [{track_index, lang?, remove?}] ; lève ValueError si invalide.
+    Une entrée sans langue ni suppression est ignorée.
+    """
     out = []
     for edit in edits or []:
-        lang = str((edit or {}).get("lang") or "")
-        if not lang:
+        edit = edit or {}
+        lang = str(edit.get("lang") or "")
+        remove = bool(edit.get("remove"))
+        if not lang and not remove:
             continue
         # Code de langue IETF (ex. fr, fr-CA, en-US) : rien d'autre ne doit atteindre mkvpropedit
-        if not _LANG_RE.fullmatch(lang):
+        if lang and not _LANG_RE.fullmatch(lang):
             raise ValueError(tr("msg.invalid_lang_code", code=lang[:40]))
         idx = int(edit["track_index"])
         if idx < 1 or idx > 99:
             raise ValueError(tr("msg.missing_params"))
-        out.append({"track_index": idx, "lang": lang})
+        out.append({"track_index": idx, "lang": "" if remove else lang, "remove": remove})
     return out
 
 
+def has_removals(edits) -> bool:
+    return any(e.get("remove") for e in validate_edits(edits))
+
+
+def _remove_audio_tracks(file_path: str, mkvmerge_path: str, remove_indices: set,
+                         progress_cb=None) -> None:
+    """
+    Réécrit le fichier (remux mkvmerge) sans les pistes audio indiquées (index
+    1-based). Le résultat est écrit à côté de l'original, vérifié, puis le
+    remplace ; l'original reste intact en cas d'échec.
+    """
+    meta = mkv.probe_tracks(file_path, mkvmerge_path)
+    tracks = meta.get("tracks", [])
+    audio = [t for t in tracks if t.get("type") == "audio"]
+    keep = [t for i, t in enumerate(audio, 1) if i not in remove_indices]
+    if not keep:
+        raise ValueError(tr("tools.lf_remove_all_audio"))
+    if len(keep) == len(audio):
+        return
+
+    size = os.path.getsize(file_path)
+    folder = os.path.dirname(file_path) or "."
+    try:
+        free = shutil.disk_usage(folder).free
+    except OSError:
+        free = None
+    if free is not None and free < size * 1.05 + 200 * 1024 * 1024:
+        raise RuntimeError(tr("tools.lf_remove_no_space",
+                              need=f"{size / 1024**3:.1f}", free=f"{free / 1024**3:.1f}"))
+
+    base, ext = os.path.splitext(file_path)
+    tmp_path = f"{base}.harvester-remux{ext}"
+    cmd = [mkvmerge_path, "--gui-mode", "-o", mkv.to_win32_safe_path(tmp_path),
+           "--audio-tracks", ",".join(str(t["id"]) for t in keep)]
+    # Si la piste par défaut disparaît, la première piste conservée le devient.
+    if not any((t.get("properties") or {}).get("default_track") for t in keep):
+        cmd += ["--default-track-flag", f"{keep[0]['id']}:1"]
+    cmd.append(mkv.to_win32_safe_path(file_path))
+
+    logger.info("[LanguageFix] remux %s : %d → %d pistes audio",
+                os.path.basename(file_path), len(audio), len(keep))
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding="utf-8", errors="replace")
+        tail = []
+        for line in proc.stdout:
+            line = line.strip()
+            m = re.search(r"(?:#GUI#progress|Progress:)\s*(\d+)%", line)
+            if m:
+                if progress_cb:
+                    progress_cb(int(m.group(1)))
+            elif line:
+                tail = (tail + [line])[-8:]
+        proc.wait()
+        # mkvmerge : 0 = OK, 1 = avertissements (fichier valide), 2 = erreur
+        if proc.returncode not in (0, 1):
+            raise RuntimeError(f"mkvmerge (code {proc.returncode}): " + " | ".join(tail))
+
+        out_meta = mkv.probe_tracks(tmp_path, mkvmerge_path)
+        out_tracks = out_meta.get("tracks", [])
+        n_audio = sum(1 for t in out_tracks if t.get("type") == "audio")
+        n_other = sum(1 for t in out_tracks if t.get("type") != "audio")
+        exp_other = sum(1 for t in tracks if t.get("type") != "audio")
+        if n_audio != len(keep) or n_other != exp_other:
+            raise RuntimeError(tr("tools.lf_remove_verify_failed"))
+
+        try:
+            shutil.copymode(file_path, tmp_path)
+        except OSError:
+            pass
+        os.replace(tmp_path, file_path)
+        mkv.fix_permissions(file_path)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                logger.warning("[LanguageFix] impossible de supprimer %s", tmp_path)
+
+
 def _apply_to_item(item, part_index: int, edits: list,
-                   mkvmerge_path: str, mkvpropedit_path: str) -> str:
+                   mkvmerge_path: str, mkvpropedit_path: str, progress_cb=None) -> str:
     """Applique les corrections à un fichier de l'item ; retourne son chemin."""
     flat_parts = [part for media in item.media for part in media.parts]
     if part_index < 0 or part_index >= len(flat_parts):
@@ -181,7 +268,10 @@ def _apply_to_item(item, part_index: int, edits: list,
                        if t.get("type") == "audio"]
     except Exception:
         audio_names = []
-    for edit in validate_edits(edits):
+    edits = validate_edits(edits)
+    for edit in edits:
+        if edit["remove"] or not edit["lang"]:
+            continue
         idx = edit["track_index"]
         mkv.set_audio_track_language(
             file_path, mkvpropedit_path,
@@ -189,6 +279,9 @@ def _apply_to_item(item, part_index: int, edits: list,
             new_lang=edit["lang"],
             current_name=audio_names[idx - 1] if 0 < idx <= len(audio_names) else "",
         )
+    removals = {e["track_index"] for e in edits if e["remove"]}
+    if removals:
+        _remove_audio_tracks(file_path, mkvmerge_path, removals, progress_cb)
     return file_path
 
 
@@ -286,7 +379,8 @@ def start_batch_probe(plex, show_key: int, season, mkvmerge_path: str) -> None:
                         g = groups.get(sig)
                         if g is None:
                             g = groups[sig] = {
-                                "tracks": [{"track_index": t["track_index"], "label": t["label"]}
+                                "tracks": [{"track_index": t["track_index"], "label": t["label"],
+                                            "lang_code": t.get("lang_code") or ""}
                                            for t in tracks],
                                 "episodes": [], "targets": [],
                             }
@@ -307,7 +401,7 @@ def start_batch_probe(plex, show_key: int, season, mkvmerge_path: str) -> None:
 
 
 def start_batch_apply(plex, group_edits: dict, mkvmerge_path: str, mkvpropedit_path: str) -> None:
-    """group_edits : {index_groupe(str|int): [{track_index, lang}]}"""
+    """group_edits : {index_groupe(str|int): [{track_index, lang?, remove?}]}"""
     with _batch_lock:
         if _batch.get("status") != "ready":
             raise RuntimeError(tr("tools.lf_batch_busy"))
@@ -323,13 +417,48 @@ def start_batch_apply(plex, group_edits: dict, mkvmerge_path: str, mkvpropedit_p
         if not jobs:
             raise ValueError(tr("tools.lf_choose_lang"))
         _batch.update({"status": "applying", "total": len(jobs), "processed": 0,
-                       "fixed": 0, "errors": []})
+                       "fixed": 0, "errors": [], "current": "", "file_progress": None})
+    _launch_apply(plex, jobs, mkvmerge_path, mkvpropedit_path)
+
+
+def start_single_apply(plex, rating_key: int, part_index: int, edits: list,
+                       mkvmerge_path: str, mkvpropedit_path: str) -> None:
+    """
+    Correction d'un seul fichier exécutée en arrière-plan (utilisée quand des
+    pistes sont supprimées : le remux peut prendre plusieurs minutes).
+    """
+    edits = validate_edits(edits)
+    if not edits:
+        raise ValueError(tr("tools.lf_choose_lang"))
+    item = plex.fetchItem(rating_key)
+    label = _display_title(item)
+    with _batch_lock:
+        if _batch.get("status") in ("probing", "applying"):
+            raise RuntimeError(tr("tools.lf_batch_busy"))
+        _batch.clear()
+        _batch.update({
+            "status": "applying", "scope": label, "single_key": str(rating_key),
+            "total": 1, "processed": 0, "fixed": 0, "errors": [], "skipped": 0,
+            "current": "", "file_progress": None, "started_at": time.time(),
+        })
+    _launch_apply(plex, [((str(rating_key), part_index, label), edits)],
+                  mkvmerge_path, mkvpropedit_path)
+
+
+def _launch_apply(plex, jobs, mkvmerge_path: str, mkvpropedit_path: str) -> None:
+    def progress(pct):
+        with _batch_lock:
+            _batch["file_progress"] = pct
 
     def run():
         for (rating_key, part_idx, label), edits in jobs:
+            with _batch_lock:
+                _batch["current"] = label
+                _batch["file_progress"] = None
             try:
                 item = plex.fetchItem(int(rating_key))
-                _apply_to_item(item, part_idx, edits, mkvmerge_path, mkvpropedit_path)
+                _apply_to_item(item, part_idx, edits, mkvmerge_path, mkvpropedit_path,
+                               progress_cb=progress)
                 try:
                     item.analyze()
                 except Exception as e:
@@ -337,13 +466,15 @@ def start_batch_apply(plex, group_edits: dict, mkvmerge_path: str, mkvpropedit_p
                 with _batch_lock:
                     _batch["fixed"] += 1
             except Exception as e:
-                logger.exception("[LanguageFix] batch apply %s", label)
+                logger.exception("[LanguageFix] apply %s", label)
                 with _batch_lock:
                     _batch["errors"].append(f"{label} : {e}")
             with _batch_lock:
                 _batch["processed"] += 1
         with _batch_lock:
             _batch["status"] = "done"
+            _batch["current"] = ""
+            _batch["file_progress"] = None
             _batch["finished_at"] = time.time()
 
-    threading.Thread(target=run, daemon=True, name="lf-batch-apply").start()
+    threading.Thread(target=run, daemon=True, name="lf-apply").start()

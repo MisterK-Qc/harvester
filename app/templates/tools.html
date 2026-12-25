@@ -1489,6 +1489,14 @@ const _T = {
     batch_apply: {{ t("tools.lf_batch_apply") | tojson }},
     batch_confirm: {{ t("tools.lf_batch_confirm") | tojson }},
     batch_errors: {{ t("tools.lf_batch_errors") | tojson }},
+    remove: {{ t("tools.lf_remove") | tojson }},
+    keep_fren: {{ t("tools.lf_keep_fren") | tojson }},
+    keep_fren_none: {{ t("tools.lf_keep_fren_none") | tojson }},
+    remove_all: {{ t("tools.lf_remove_all_audio") | tojson }},
+    remove_confirm: {{ t("tools.lf_remove_confirm") | tojson }},
+    batch_remux_warn: {{ t("tools.lf_batch_remux_warn") | tojson }},
+    remux_progress: {{ t("tools.lf_remux_progress") | tojson }},
+    view_file: {{ t("tools.lf_view_file") | tojson }},
   };
   const langList = {{ mkv_language_list | tojson }};
 
@@ -1510,6 +1518,65 @@ const _T = {
   function langOptions() {
     return '<option value="">' + escHtml(_LF.keep) + '</option>' +
       langList.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+  }
+
+  // Ligne de piste : langue à corriger + case « supprimer »
+  function trackRowHtml(t) {
+    return `<div class="lf-track-row" data-track-index="${t.track_index}" data-lang="${escHtml(t.lang_code || '')}">
+      <span class="lf-track-current">${escHtml(i18nFmt(_LF.track, { index: t.track_index }))} — <b>${escHtml(t.label)}</b></span>
+      <select class="lf-track-select">${langOptions()}</select>
+      <label class="lf-track-remove" style="font-size:0.78rem;color:#f99;white-space:nowrap;cursor:pointer;">
+        <input type="checkbox" class="lf-remove-check"> ${escHtml(_LF.remove)}</label>
+    </div>`;
+  }
+
+  function keepFrEnBtn(nTracks) {
+    return nTracks > 1
+      ? `<button type="button" class="button-secondary lf-keep-fren" style="padding:0.3rem 0.8rem;font-size:0.78rem;">${escHtml(_LF.keep_fren)}</button>`
+      : '';
+  }
+
+  // Comportements communs d'une carte : case supprimer, raccourci FR+EN
+  function bindTrackCard(card) {
+    card.querySelectorAll('.lf-track-row').forEach(row => {
+      const chk = row.querySelector('.lf-remove-check');
+      const sel = row.querySelector('.lf-track-select');
+      chk.addEventListener('change', () => {
+        sel.disabled = chk.checked;
+        row.style.opacity = chk.checked ? '0.5' : '';
+      });
+    });
+    const btn = card.querySelector('.lf-keep-fren');
+    if (btn) btn.addEventListener('click', () => {
+      const rows = [...card.querySelectorAll('.lf-track-row')];
+      const isFrEn = r => /^(fr|fre|fra|en|eng)(-|$)/i.test(r.dataset.lang || '');
+      if (!rows.some(isFrEn)) { alert(_LF.keep_fren_none); return; }
+      rows.forEach(r => {
+        const chk = r.querySelector('.lf-remove-check');
+        // « und » (langue inconnue) est conservé : souvent la piste originale
+        chk.checked = !isFrEn(r) && (r.dataset.lang || '').toLowerCase() !== 'und';
+        chk.dispatchEvent(new Event('change'));
+      });
+    });
+  }
+
+  function collectEdits(card) {
+    return [...card.querySelectorAll('.lf-track-row')]
+      .map(row => {
+        const remove = row.querySelector('.lf-remove-check').checked;
+        return {
+          track_index: parseInt(row.dataset.trackIndex),
+          lang: remove ? '' : row.querySelector('.lf-track-select').value,
+          remove,
+        };
+      })
+      .filter(e => e.lang || e.remove);
+  }
+
+  function checkNotAllRemoved(card) {
+    const rows = card.querySelectorAll('.lf-track-row');
+    const removed = card.querySelectorAll('.lf-remove-check:checked');
+    return !(rows.length && removed.length === rows.length);
   }
 
   // ── Recherche Plex ───────────────────────────────────────────────────────
@@ -1614,22 +1681,20 @@ const _T = {
               <p style="color:#f88;font-size:0.82rem;">${escHtml(_LF.unsupported)}</p>
             </div>`;
           }
-          const tracks = part.tracks.map(t => `
-            <div class="lf-track-row" data-track-index="${t.track_index}">
-              <span class="lf-track-current">${escHtml(i18nFmt(_LF.track, { index: t.track_index }))} — <b>${escHtml(t.label)}</b></span>
-              <select class="lf-track-select">${langOptions()}</select>
-            </div>`).join('');
+          const tracks = part.tracks.map(trackRowHtml).join('');
           return `<div class="lf-part-card" data-rating-key="${ratingKey}" data-part-index="${part.part_index}">
             <div class="lf-part-file">${escHtml(part.file)}</div>
             ${tracks || '<p style="color:#666;font-size:0.82rem;">' + escHtml(_LF.no_audio) + '</p>'}
-            <div style="margin-top:0.6rem;">
+            <div style="margin-top:0.6rem;display:flex;gap:0.5rem;align-items:center;">
               <button class="btn-run lf-apply-btn" style="padding:0.4rem 1rem;">${escHtml(_LF.apply)}</button>
+              ${keepFrEnBtn(part.tracks.length)}
             </div>
           </div>`;
         }).join('');
         partsEl.querySelectorAll('.lf-apply-btn').forEach(btn => {
           btn.addEventListener('click', () => applyFix(btn.closest('.lf-part-card')));
         });
+        partsEl.querySelectorAll('.lf-part-card[data-rating-key]').forEach(bindTrackCard);
         if (statusAfter) itemStatusEl.textContent = statusAfter;
       })
       .catch(() => { itemTitleEl.textContent = '❌ ' + I18N.network_error + '.'; });
@@ -1639,17 +1704,15 @@ const _T = {
   function applyFix(card) {
     const ratingKey = card.dataset.ratingKey;
     const partIndex = card.dataset.partIndex;
-    const edits = [...card.querySelectorAll('.lf-track-row')]
-      .map(row => ({
-        track_index: parseInt(row.dataset.trackIndex),
-        lang: row.querySelector('.lf-track-select').value,
-      }))
-      .filter(e => e.lang);
+    const edits = collectEdits(card);
 
     if (!edits.length) {
       itemStatusEl.textContent = _LF.choose;
       return;
     }
+    if (!checkNotAllRemoved(card)) { itemStatusEl.textContent = _LF.remove_all; return; }
+    const nRemove = edits.filter(e => e.remove).length;
+    if (nRemove && !confirm(i18nFmt(_LF.remove_confirm, { n: nRemove }))) return;
 
     itemStatusEl.textContent = _LF.fixing;
     fetch('/tools/language-fix/apply', {
@@ -1660,6 +1723,13 @@ const _T = {
       .then(r => r.json())
       .then(data => {
         if (!data.ok) { itemStatusEl.textContent = '❌ ' + data.error; return; }
+        if (data.background) {
+          // Remux en arrière-plan : suivi dans la section « lot »
+          itemSection.style.display = 'none';
+          renderedReadyKey = null;
+          pollBatch();
+          return;
+        }
         loadItem(ratingKey, _LF.fixed);
       })
       .catch(() => { itemStatusEl.textContent = '❌ ' + I18N.network_error + '.'; });
@@ -1752,7 +1822,10 @@ const _T = {
       return;
     }
     if (b.status === 'applying') {
-      batchProgEl.textContent = i18nFmt(_LF.batch_applying, { done: b.processed, total: b.total });
+      let txt = b.total > 1 ? i18nFmt(_LF.batch_applying, { done: b.processed, total: b.total }) : _LF.fixing;
+      if (b.current && b.total > 1) txt += ' — ' + b.current;
+      if (b.file_progress != null) txt += ' — ' + i18nFmt(_LF.remux_progress, { pct: b.file_progress });
+      batchProgEl.textContent = txt;
       batchGroupsEl.querySelectorAll('select, button').forEach(el => el.disabled = true);
       batchActsEl.innerHTML = '';
       return;
@@ -1760,8 +1833,19 @@ const _T = {
     if (b.status === 'done') {
       batchProgEl.textContent = i18nFmt(_LF.batch_done, { fixed: b.fixed || 0, total: b.total });
       batchGroupsEl.innerHTML = '';
-      batchActsEl.innerHTML = closeBtn();
+      batchActsEl.innerHTML = (b.single_key
+        ? `<button type="button" class="btn-run lf-batch-view" style="padding:0.4rem 1rem;">${escHtml(_LF.view_file)}</button>`
+        : '') + closeBtn();
       bindClose();
+      const viewBtn = batchActsEl.querySelector('.lf-batch-view');
+      if (viewBtn) viewBtn.addEventListener('click', () => {
+        const key = b.single_key;
+        postJson('/tools/language-fix/batch/clear').then(() => {
+          batchSection.style.display = 'none';
+          batchActive = false;
+          loadItem(key);
+        });
+      });
       renderedReadyKey = null;
       return;
     }
@@ -1777,11 +1861,7 @@ const _T = {
     batchGroupsEl.innerHTML = groups.map((g, gi) => {
       const eps = g.episodes || [];
       const preview = eps.slice(0, 6).join(', ') + (eps.length > 6 ? ', …' : '');
-      const tracks = g.tracks.map(t => `
-        <div class="lf-track-row" data-track-index="${t.track_index}">
-          <span class="lf-track-current">${escHtml(i18nFmt(_LF.track, { index: t.track_index }))} — <b>${escHtml(t.label)}</b></span>
-          <select class="lf-track-select">${langOptions()}</select>
-        </div>`).join('');
+      const tracks = g.tracks.map(trackRowHtml).join('');
       return `<div class="lf-part-card" data-group="${gi}" data-count="${g.count}">
         <div class="lf-part-file">${escHtml(i18nFmt(_LF.batch_group, { n: g.count }))}
           <details style="display:inline-block;margin-left:0.4rem;">
@@ -1790,8 +1870,10 @@ const _T = {
           </details>
         </div>
         ${tracks || '<p style="color:#666;font-size:0.82rem;">' + escHtml(_LF.no_audio) + '</p>'}
+        <div style="margin-top:0.4rem;">${keepFrEnBtn(g.tracks.length)}</div>
       </div>`;
     }).join('');
+    batchGroupsEl.querySelectorAll('.lf-part-card[data-group]').forEach(bindTrackCard);
 
     batchActsEl.innerHTML = (groups.length
       ? `<button type="button" class="btn-run lf-batch-apply" style="padding:0.4rem 1rem;">${escHtml(_LF.batch_apply)}</button>`
@@ -1804,21 +1886,21 @@ const _T = {
   function applyBatch() {
     const msgEl = batchActsEl.querySelector('.lf-batch-msg');
     const payload = {};
-    let nFiles = 0;
+    let nFiles = 0, nRemux = 0, allRemoved = false;
     batchGroupsEl.querySelectorAll('.lf-part-card[data-group]').forEach(card => {
-      const edits = [...card.querySelectorAll('.lf-track-row')]
-        .map(row => ({
-          track_index: parseInt(row.dataset.trackIndex),
-          lang: row.querySelector('.lf-track-select').value,
-        }))
-        .filter(e => e.lang);
+      const edits = collectEdits(card);
+      if (!checkNotAllRemoved(card)) allRemoved = true;
+      if (edits.some(e => e.remove)) nRemux += parseInt(card.dataset.count) || 0;
       if (edits.length) {
         payload[card.dataset.group] = edits;
         nFiles += parseInt(card.dataset.count) || 0;
       }
     });
+    if (allRemoved) { msgEl.textContent = _LF.remove_all; return; }
     if (!Object.keys(payload).length) { msgEl.textContent = _LF.choose; return; }
-    if (!confirm(i18nFmt(_LF.batch_confirm, { n: nFiles }))) return;
+    let question = i18nFmt(_LF.batch_confirm, { n: nFiles });
+    if (nRemux) question += '\n\n' + i18nFmt(_LF.batch_remux_warn, { n: nRemux });
+    if (!confirm(question)) return;
     msgEl.textContent = _LF.fixing;
     postJson('/tools/language-fix/batch/apply', { groups: payload })
       .then(data => {

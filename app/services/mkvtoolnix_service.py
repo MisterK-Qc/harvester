@@ -461,8 +461,10 @@ def build_audio_language_edit_cmd(mkvpropedit_path: str, safe_path: str,
     return [
         mkvpropedit_path, safe_path,
         "--edit", f"track:a{track_index}",
-        "--set", f"language-ietf={new_lang}",
+        # Ordre important : depuis MKVToolNix récent, « language » réécrit aussi
+        # l'élément IETF (fr-CA → fr). Le code IETF doit donc passer en dernier.
         "--set", f"language={iso3}",
+        "--set", f"language-ietf={new_lang}",
         "--set", f"name={track_name}",
     ]
 
@@ -1180,9 +1182,10 @@ def remux_file(
                 if should_normalize_to_french:
                     ietf_target = "fr-CA" if is_fr_ca else "fr-FR"
                     iso_target = "fra"
+                    # IETF en dernier : « language » réécrit aussi l'IETF (fr-CA → fr)
                     edit_cmd.extend([
-                        "--set", f"language-ietf={ietf_target}",
                         "--set", f"language={iso_target}",
+                        "--set", f"language-ietf={ietf_target}",
                     ])
 
                 _run(edit_cmd)

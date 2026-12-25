@@ -674,10 +674,20 @@ def language_fix_apply():
         plex = _get_local_plex(get_plex_token())
         if not plex:
             return jsonify({"ok": False, "error": tr("msg.local_server_not_found")}), 500
+        if language_fix_service.has_removals(edits):
+            # Suppression de pistes = remux complet du fichier : en arrière-plan
+            language_fix_service.start_single_apply(
+                plex, int(rating_key), int(part_index), edits, mkvmerge_path, mkvpropedit_path
+            )
+            return jsonify({"ok": True, "background": True})
         tracks = language_fix_service.apply_fix(
             plex, int(rating_key), int(part_index), edits, mkvmerge_path, mkvpropedit_path
         )
         return jsonify({"ok": True, "tracks": tracks})
+    except RuntimeError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:
         logger.exception("[LanguageFix] apply")
         return jsonify({"ok": False, "error": str(e)}), 500
