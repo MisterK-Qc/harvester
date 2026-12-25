@@ -9,6 +9,8 @@ Plex, d'où cet outil.
 import logging
 import os
 import re
+import threading
+import time
 
 from . import mkvtoolnix_service as mkv
 from .config_service import load_config
@@ -123,6 +125,38 @@ def apply_fix(plex, rating_key: int, part_index: int, edits: list,
     Déclenche item.analyze() ensuite pour que Plex relise les pistes immédiatement.
     """
     item = plex.fetchItem(rating_key)
+    file_path = _apply_to_item(item, part_index, edits, mkvmerge_path, mkvpropedit_path)
+    try:
+        item.analyze()
+    except Exception as e:
+        logger.warning("[LanguageFix] item.analyze() a échoué pour %s: %s", rating_key, e)
+
+    return mkv.extract_languages(file_path, mkvmerge_path)
+
+
+_LANG_RE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}")
+
+
+def validate_edits(edits) -> list:
+    """Normalise et valide [{track_index, lang}] ; lève ValueError si invalide."""
+    out = []
+    for edit in edits or []:
+        lang = str((edit or {}).get("lang") or "")
+        if not lang:
+            continue
+        # Code de langue IETF (ex. fr, fr-CA, en-US) : rien d'autre ne doit atteindre mkvpropedit
+        if not _LANG_RE.fullmatch(lang):
+            raise ValueError(tr("msg.invalid_lang_code", code=lang[:40]))
+        idx = int(edit["track_index"])
+        if idx < 1 or idx > 99:
+            raise ValueError(tr("msg.missing_params"))
+        out.append({"track_index": idx, "lang": lang})
+    return out
+
+
+def _apply_to_item(item, part_index: int, edits: list,
+                   mkvmerge_path: str, mkvpropedit_path: str) -> str:
+    """Applique les corrections à un fichier de l'item ; retourne son chemin."""
     flat_parts = [part for media in item.media for part in media.parts]
     if part_index < 0 or part_index >= len(flat_parts):
         raise ValueError(tr("msg.item_file_not_found"))
@@ -147,21 +181,169 @@ def apply_fix(plex, rating_key: int, part_index: int, edits: list,
                        if t.get("type") == "audio"]
     except Exception:
         audio_names = []
-    for edit in edits:
-        # Code de langue IETF (ex. fr, fr-CA, en-US) : rien d'autre ne doit atteindre mkvpropedit
-        if not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}", str(edit.get("lang") or "")):
-            raise ValueError(tr("msg.invalid_lang_code", code=str(edit.get('lang'))[:40]))
-        idx = int(edit["track_index"])
+    for edit in validate_edits(edits):
+        idx = edit["track_index"]
         mkv.set_audio_track_language(
             file_path, mkvpropedit_path,
             track_index=idx,
             new_lang=edit["lang"],
             current_name=audio_names[idx - 1] if 0 < idx <= len(audio_names) else "",
         )
+    return file_path
 
-    try:
-        item.analyze()
-    except Exception as e:
-        logger.warning("[LanguageFix] item.analyze() a échoué pour %s: %s", rating_key, e)
 
-    return mkv.extract_languages(file_path, mkvmerge_path)
+# ─── Traitement par lot (série complète ou saison) ──────────────────────────
+#
+# Un seul lot à la fois, en mémoire. Étape 1 : analyse de tous les épisodes,
+# regroupés par « disposition » de pistes audio (mêmes étiquettes dans le même
+# ordre) — la piste 1 n'est pas forcément la même langue d'un épisode à l'autre.
+# Étape 2 : l'utilisateur choisit les corrections par groupe, appliquées à
+# chaque fichier du groupe. L'état survit au changement de page.
+
+_batch_lock = threading.Lock()
+_batch: dict = {"status": "idle"}
+
+
+def _ep_label(ep) -> str:
+    s = getattr(ep, "parentIndex", None) or 0
+    e = getattr(ep, "index", None) or 0
+    return f"S{s:02d}E{e:02d}"
+
+
+def get_batch_state() -> dict:
+    with _batch_lock:
+        b = dict(_batch)
+        if "groups" in b:
+            b["groups"] = [
+                {k: v for k, v in g.items() if k != "targets"} | {"count": len(g["targets"])}
+                for g in b["groups"]
+            ]
+        b["errors"] = list(b.get("errors") or [])[-200:]
+        return b
+
+
+def clear_batch() -> bool:
+    with _batch_lock:
+        if _batch.get("status") in ("probing", "applying"):
+            return False
+        _batch.clear()
+        _batch["status"] = "idle"
+        return True
+
+
+def start_batch_probe(plex, show_key: int, season, mkvmerge_path: str) -> None:
+    show = plex.fetchItem(show_key)
+    episodes = show.episodes()
+    if season is not None:
+        episodes = [ep for ep in episodes if (getattr(ep, "parentIndex", None) or 0) == season]
+    if not episodes:
+        raise ValueError(tr("tools.lf_batch_no_episode"))
+
+    scope = show.title
+    if season is not None:
+        scope += f" — {tr('tools.lf_batch_season', n=season)}"
+
+    with _batch_lock:
+        if _batch.get("status") in ("probing", "applying"):
+            raise RuntimeError(tr("tools.lf_batch_busy"))
+        _batch.clear()
+        _batch.update({
+            "status": "probing", "scope": scope, "total": len(episodes),
+            "processed": 0, "groups": [], "errors": [], "skipped": 0,
+            "started_at": time.time(),
+        })
+
+    def run():
+        groups: dict = {}
+        for ep in episodes:
+            label = _ep_label(ep)
+            try:
+                part_idx = 0
+                for media in ep.media:
+                    for part in media.parts:
+                        plex_path = part.file or ""
+                        file_path = _resolve_path(plex_path)
+                        err = None
+                        if not os.path.isfile(file_path):
+                            err = tr("msg.file_not_on_container", path=file_path)
+                        elif not file_path.lower().endswith(mkv.MATROSKA_EXTS):
+                            err = tr("tools.lf_unsupported")
+                        if err:
+                            with _batch_lock:
+                                _batch["skipped"] += 1
+                                _batch["errors"].append(f"{label} : {err}")
+                            part_idx += 1
+                            continue
+                        tracks = mkv.extract_languages(file_path, mkvmerge_path)
+                        if not tracks or tracks[0].get("lang_code") == "erreur":
+                            with _batch_lock:
+                                _batch["skipped"] += 1
+                                _batch["errors"].append(
+                                    f"{label} : " + tr("msg.mkv_cannot_analyze", path=file_path))
+                            part_idx += 1
+                            continue
+                        sig = tuple(t["label"] for t in tracks)
+                        g = groups.get(sig)
+                        if g is None:
+                            g = groups[sig] = {
+                                "tracks": [{"track_index": t["track_index"], "label": t["label"]}
+                                           for t in tracks],
+                                "episodes": [], "targets": [],
+                            }
+                        g["targets"].append((str(ep.ratingKey), part_idx, label))
+                        g["episodes"].append(label)
+                        part_idx += 1
+            except Exception as e:
+                logger.exception("[LanguageFix] batch probe %s", label)
+                with _batch_lock:
+                    _batch["errors"].append(f"{label} : {e}")
+            with _batch_lock:
+                _batch["processed"] += 1
+                _batch["groups"] = sorted(groups.values(), key=lambda g: -len(g["targets"]))
+        with _batch_lock:
+            _batch["status"] = "ready"
+
+    threading.Thread(target=run, daemon=True, name="lf-batch-probe").start()
+
+
+def start_batch_apply(plex, group_edits: dict, mkvmerge_path: str, mkvpropedit_path: str) -> None:
+    """group_edits : {index_groupe(str|int): [{track_index, lang}]}"""
+    with _batch_lock:
+        if _batch.get("status") != "ready":
+            raise RuntimeError(tr("tools.lf_batch_busy"))
+        groups = _batch.get("groups") or []
+        jobs = []
+        for gi, edits in (group_edits or {}).items():
+            gi = int(gi)
+            if gi < 0 or gi >= len(groups):
+                continue
+            edits = validate_edits(edits)
+            if edits:
+                jobs.extend((t, edits) for t in groups[gi]["targets"])
+        if not jobs:
+            raise ValueError(tr("tools.lf_choose_lang"))
+        _batch.update({"status": "applying", "total": len(jobs), "processed": 0,
+                       "fixed": 0, "errors": []})
+
+    def run():
+        for (rating_key, part_idx, label), edits in jobs:
+            try:
+                item = plex.fetchItem(int(rating_key))
+                _apply_to_item(item, part_idx, edits, mkvmerge_path, mkvpropedit_path)
+                try:
+                    item.analyze()
+                except Exception as e:
+                    logger.warning("[LanguageFix] analyze %s: %s", rating_key, e)
+                with _batch_lock:
+                    _batch["fixed"] += 1
+            except Exception as e:
+                logger.exception("[LanguageFix] batch apply %s", label)
+                with _batch_lock:
+                    _batch["errors"].append(f"{label} : {e}")
+            with _batch_lock:
+                _batch["processed"] += 1
+        with _batch_lock:
+            _batch["status"] = "done"
+            _batch["finished_at"] = time.time()
+
+    threading.Thread(target=run, daemon=True, name="lf-batch-apply").start()

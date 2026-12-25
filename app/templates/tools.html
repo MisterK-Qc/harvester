@@ -779,6 +779,14 @@
       <div id="lf-item-status" style="font-size:0.82rem;color:#aaa;margin-top:0.5rem;"></div>
     </div>
 
+    <div class="tools-section" id="lf-batch-section" style="display:none;">
+      <div class="tools-section-label" id="lf-batch-title"></div>
+      <div id="lf-batch-progress" style="font-size:0.82rem;color:#aaa;margin-bottom:0.5rem;"></div>
+      <div id="lf-batch-groups"></div>
+      <div id="lf-batch-actions" style="margin-top:0.6rem;display:flex;gap:0.5rem;align-items:center;"></div>
+      <div id="lf-batch-errors" style="margin-top:0.5rem;"></div>
+    </div>
+
     {% endif %}
   </main>
 </div>
@@ -1469,6 +1477,18 @@ const _T = {
     choose: {{ t("tools.lf_choose_lang") | tojson }},
     fixing: {{ t("tools.lf_fixing") | tojson }},
     fixed: {{ t("tools.lf_fixed") | tojson }},
+    close: {{ t("common.close") | tojson }},
+    batch_show: {{ t("tools.lf_batch_show") | tojson }},
+    batch_season: {{ t("tools.lf_batch_season_btn") | tojson }},
+    batch_probing: {{ t("tools.lf_batch_probing") | tojson }},
+    batch_applying: {{ t("tools.lf_batch_applying") | tojson }},
+    batch_done: {{ t("tools.lf_batch_done") | tojson }},
+    batch_ready: {{ t("tools.lf_batch_ready") | tojson }},
+    batch_skipped: {{ t("tools.lf_batch_skipped") | tojson }},
+    batch_group: {{ t("tools.lf_batch_group") | tojson }},
+    batch_apply: {{ t("tools.lf_batch_apply") | tojson }},
+    batch_confirm: {{ t("tools.lf_batch_confirm") | tojson }},
+    batch_errors: {{ t("tools.lf_batch_errors") | tojson }},
   };
   const langList = {{ mkv_language_list | tojson }};
 
@@ -1538,8 +1558,14 @@ const _T = {
         const seasons = {};
         data.episodes.forEach(ep => { (seasons[ep.season] = seasons[ep.season] || []).push(ep); });
         let html = '<div class="lf-result-row lf-result-back">' + escHtml(_LF.back) + '</div>';
+        html += `<div style="padding:0.4rem 0.5rem;">
+          <button type="button" class="btn-run lf-batch-btn" style="padding:0.35rem 0.9rem;" data-season="">
+            ${escHtml(i18nFmt(_LF.batch_show, { n: data.episodes.length }))}</button></div>`;
         Object.keys(seasons).sort((a, b) => a - b).forEach(s => {
-          html += `<div style="padding:0.3rem 0.5rem;font-size:0.78rem;color:#888;">${escHtml(I18N.season)} ${escHtml(s)}</div>`;
+          html += `<div style="padding:0.3rem 0.5rem;font-size:0.78rem;color:#888;display:flex;align-items:center;gap:0.6rem;">
+            <span>${escHtml(I18N.season)} ${escHtml(s)}</span>
+            <button type="button" class="button-secondary lf-batch-btn" style="padding:0.15rem 0.6rem;font-size:0.75rem;" data-season="${escHtml(s)}">
+              ${escHtml(i18nFmt(_LF.batch_season, { n: seasons[s].length }))}</button></div>`;
           seasons[s].forEach(ep => {
             const se = `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`;
             html += `<div class="lf-result-row" style="padding-left:1.25rem;" data-key="${escHtml(ep.key)}">
@@ -1552,6 +1578,9 @@ const _T = {
         resultsEl.querySelectorAll('.lf-result-row:not(.lf-result-back)').forEach(row => {
           row.addEventListener('click', () => loadItem(row.dataset.key));
         });
+        resultsEl.querySelectorAll('.lf-batch-btn').forEach(btn => {
+          btn.addEventListener('click', () => startBatch(showKey, btn.dataset.season));
+        });
       })
       .catch(() => { resultsEl.innerHTML = '<p style="color:#f88;font-size:0.82rem;">' + escHtml(I18N.network_error) + '.</p>'; });
   }
@@ -1559,6 +1588,7 @@ const _T = {
   // ── Probe des pistes audio d'un item ─────────────────────────────────────
   function loadItem(ratingKey, statusAfter) {
     itemSection.style.display = 'block';
+    if (!batchActive) batchSection.style.display = 'none';
     itemTitleEl.textContent = I18N.loading;
     partsEl.innerHTML = '';
     itemStatusEl.textContent = '';
@@ -1634,6 +1664,172 @@ const _T = {
       })
       .catch(() => { itemStatusEl.textContent = '❌ ' + I18N.network_error + '.'; });
   }
+
+  // ── Traitement par lot (série / saison) ──────────────────────────────────
+  const batchSection  = document.getElementById('lf-batch-section');
+  const batchTitleEl  = document.getElementById('lf-batch-title');
+  const batchProgEl   = document.getElementById('lf-batch-progress');
+  const batchGroupsEl = document.getElementById('lf-batch-groups');
+  const batchActsEl   = document.getElementById('lf-batch-actions');
+  const batchErrsEl   = document.getElementById('lf-batch-errors');
+  let batchActive = false;
+  let batchTimer = null;
+  let renderedReadyKey = null;   // évite de réinitialiser les menus pendant le choix
+
+  function postJson(url, body) {
+    return fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    }).then(r => r.json());
+  }
+
+  function startBatch(showKey, season) {
+    itemSection.style.display = 'none';
+    batchSection.style.display = 'block';
+    batchTitleEl.textContent = I18N.loading;
+    batchProgEl.textContent = '';
+    batchGroupsEl.innerHTML = batchActsEl.innerHTML = batchErrsEl.innerHTML = '';
+    renderedReadyKey = null;
+    postJson('/tools/language-fix/batch/probe', { show_key: showKey, season: season })
+      .then(data => {
+        if (!data.ok) { batchTitleEl.textContent = '❌ ' + data.error; pollBatch(); return; }
+        pollBatch();
+      })
+      .catch(() => { batchTitleEl.textContent = '❌ ' + I18N.network_error + '.'; });
+  }
+
+  function pollBatch() {
+    clearTimeout(batchTimer);
+    fetch('/tools/language-fix/batch/status')
+      .then(r => r.json())
+      .then(data => {
+        if (!data.ok) return;
+        renderBatch(data.batch);
+        if (['probing', 'applying'].includes(data.batch.status)) {
+          batchTimer = setTimeout(pollBatch, 1000);
+        }
+      })
+      .catch(() => { batchTimer = setTimeout(pollBatch, 3000); });
+  }
+
+  function renderErrors(b) {
+    const errs = b.errors || [];
+    if (!errs.length) { batchErrsEl.innerHTML = ''; return; }
+    batchErrsEl.innerHTML = `<details><summary style="cursor:pointer;color:#f88;font-size:0.82rem;">
+        ${escHtml(i18nFmt(_LF.batch_errors, { n: errs.length }))}</summary>
+        <div style="font-size:0.78rem;color:#f99;max-height:12rem;overflow:auto;margin-top:0.3rem;">
+        ${errs.map(e => `<div>${escHtml(e)}</div>`).join('')}</div></details>`;
+  }
+
+  function closeBtn() {
+    return `<button type="button" class="button-secondary lf-batch-close" style="padding:0.4rem 1rem;">${escHtml(_LF.close)}</button>`;
+  }
+
+  function bindClose() {
+    const btn = batchActsEl.querySelector('.lf-batch-close');
+    if (btn) btn.addEventListener('click', () => {
+      postJson('/tools/language-fix/batch/clear').then(() => {
+        batchSection.style.display = 'none';
+        batchActive = false;
+      });
+    });
+  }
+
+  function renderBatch(b) {
+    if (!b || b.status === 'idle') {
+      batchActive = false;
+      return;
+    }
+    batchActive = true;
+    batchSection.style.display = 'block';
+    batchTitleEl.textContent = b.scope || '';
+    renderErrors(b);
+
+    if (b.status === 'probing') {
+      batchProgEl.textContent = i18nFmt(_LF.batch_probing, { done: b.processed, total: b.total });
+      batchGroupsEl.innerHTML = '';
+      batchActsEl.innerHTML = '';
+      return;
+    }
+    if (b.status === 'applying') {
+      batchProgEl.textContent = i18nFmt(_LF.batch_applying, { done: b.processed, total: b.total });
+      batchGroupsEl.querySelectorAll('select, button').forEach(el => el.disabled = true);
+      batchActsEl.innerHTML = '';
+      return;
+    }
+    if (b.status === 'done') {
+      batchProgEl.textContent = i18nFmt(_LF.batch_done, { fixed: b.fixed || 0, total: b.total });
+      batchGroupsEl.innerHTML = '';
+      batchActsEl.innerHTML = closeBtn();
+      bindClose();
+      renderedReadyKey = null;
+      return;
+    }
+    // ready : choix des corrections par groupe
+    const groups = b.groups || [];
+    const readyKey = (b.started_at || '') + ':' + groups.length;
+    let summary = i18nFmt(_LF.batch_ready, { n: groups.length, total: b.total });
+    if (b.skipped) summary += ' — ' + i18nFmt(_LF.batch_skipped, { n: b.skipped });
+    batchProgEl.textContent = summary;
+    if (renderedReadyKey === readyKey) return;
+    renderedReadyKey = readyKey;
+
+    batchGroupsEl.innerHTML = groups.map((g, gi) => {
+      const eps = g.episodes || [];
+      const preview = eps.slice(0, 6).join(', ') + (eps.length > 6 ? ', …' : '');
+      const tracks = g.tracks.map(t => `
+        <div class="lf-track-row" data-track-index="${t.track_index}">
+          <span class="lf-track-current">${escHtml(i18nFmt(_LF.track, { index: t.track_index }))} — <b>${escHtml(t.label)}</b></span>
+          <select class="lf-track-select">${langOptions()}</select>
+        </div>`).join('');
+      return `<div class="lf-part-card" data-group="${gi}" data-count="${g.count}">
+        <div class="lf-part-file">${escHtml(i18nFmt(_LF.batch_group, { n: g.count }))}
+          <details style="display:inline-block;margin-left:0.4rem;">
+            <summary style="cursor:pointer;color:#888;font-size:0.78rem;">${escHtml(preview)}</summary>
+            <div style="font-size:0.78rem;color:#aaa;max-height:8rem;overflow:auto;">${escHtml(eps.join(', '))}</div>
+          </details>
+        </div>
+        ${tracks || '<p style="color:#666;font-size:0.82rem;">' + escHtml(_LF.no_audio) + '</p>'}
+      </div>`;
+    }).join('');
+
+    batchActsEl.innerHTML = (groups.length
+      ? `<button type="button" class="btn-run lf-batch-apply" style="padding:0.4rem 1rem;">${escHtml(_LF.batch_apply)}</button>`
+      : '') + closeBtn() + '<span class="lf-batch-msg" style="font-size:0.82rem;color:#aaa;"></span>';
+    bindClose();
+    const applyBtn = batchActsEl.querySelector('.lf-batch-apply');
+    if (applyBtn) applyBtn.addEventListener('click', applyBatch);
+  }
+
+  function applyBatch() {
+    const msgEl = batchActsEl.querySelector('.lf-batch-msg');
+    const payload = {};
+    let nFiles = 0;
+    batchGroupsEl.querySelectorAll('.lf-part-card[data-group]').forEach(card => {
+      const edits = [...card.querySelectorAll('.lf-track-row')]
+        .map(row => ({
+          track_index: parseInt(row.dataset.trackIndex),
+          lang: row.querySelector('.lf-track-select').value,
+        }))
+        .filter(e => e.lang);
+      if (edits.length) {
+        payload[card.dataset.group] = edits;
+        nFiles += parseInt(card.dataset.count) || 0;
+      }
+    });
+    if (!Object.keys(payload).length) { msgEl.textContent = _LF.choose; return; }
+    if (!confirm(i18nFmt(_LF.batch_confirm, { n: nFiles }))) return;
+    msgEl.textContent = _LF.fixing;
+    postJson('/tools/language-fix/batch/apply', { groups: payload })
+      .then(data => {
+        if (!data.ok) { msgEl.textContent = '❌ ' + data.error; return; }
+        pollBatch();
+      })
+      .catch(() => { msgEl.textContent = '❌ ' + I18N.network_error + '.'; });
+  }
+
+  // Un lot lancé avant de quitter la page est réaffiché au retour
+  pollBatch();
 })();
 </script>
 {% endif %}

@@ -681,3 +681,78 @@ def language_fix_apply():
     except Exception as e:
         logger.exception("[LanguageFix] apply")
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@tools_bp.route("/tools/language-fix/batch/status")
+def language_fix_batch_status():
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    return jsonify({"ok": True, "batch": language_fix_service.get_batch_state()})
+
+
+@tools_bp.route("/tools/language-fix/batch/clear", methods=["POST"])
+def language_fix_batch_clear():
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    if not language_fix_service.clear_batch():
+        return jsonify({"ok": False, "error": tr("tools.lf_batch_busy")}), 409
+    return jsonify({"ok": True})
+
+
+@tools_bp.route("/tools/language-fix/batch/probe", methods=["POST"])
+def language_fix_batch_probe():
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+
+    mkvmerge_path, _ = get_mkvtoolnix_binaries(current_app.config)
+    if not mkvmerge_path:
+        return jsonify({"ok": False, "error": tr("msg.mkvtoolnix_missing")}), 500
+
+    data = request.get_json(silent=True) or {}
+    try:
+        show_key = int(data.get("show_key"))
+        season = data.get("season")
+        season = None if season in (None, "") else int(season)
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": tr("msg.missing_params")}), 400
+
+    try:
+        plex = _get_local_plex(get_plex_token())
+        if not plex:
+            return jsonify({"ok": False, "error": tr("msg.local_server_not_found")}), 500
+        language_fix_service.start_batch_probe(plex, show_key, season, mkvmerge_path)
+        return jsonify({"ok": True})
+    except RuntimeError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception as e:
+        logger.exception("[LanguageFix] batch probe")
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@tools_bp.route("/tools/language-fix/batch/apply", methods=["POST"])
+def language_fix_batch_apply():
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+
+    mkvmerge_path, mkvpropedit_path = get_mkvtoolnix_binaries(current_app.config)
+    if not (mkvmerge_path and mkvpropedit_path):
+        return jsonify({"ok": False, "error": tr("msg.mkvtoolnix_missing")}), 500
+
+    data = request.get_json(silent=True) or {}
+    group_edits = data.get("groups")
+    if not isinstance(group_edits, dict) or not group_edits:
+        return jsonify({"ok": False, "error": tr("tools.lf_choose_lang")}), 400
+
+    try:
+        plex = _get_local_plex(get_plex_token())
+        if not plex:
+            return jsonify({"ok": False, "error": tr("msg.local_server_not_found")}), 500
+        language_fix_service.start_batch_apply(plex, group_edits, mkvmerge_path, mkvpropedit_path)
+        return jsonify({"ok": True})
+    except RuntimeError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        logger.exception("[LanguageFix] batch apply")
+        return jsonify({"ok": False, "error": str(e)}), 500
