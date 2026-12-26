@@ -1591,7 +1591,7 @@ const _T = {
         if (!data.ok) { resultsEl.innerHTML = `<p style="color:#f88;font-size:0.82rem;">${escHtml(data.error)}</p>`; return; }
         if (!data.results.length) { resultsEl.innerHTML = '<p style="color:#666;font-size:0.82rem;">' + escHtml(_LF.no_result) + '</p>'; return; }
         resultsEl.innerHTML = data.results.map(r => {
-          const badge = escHtml(r.type === 'movie' ? I18N.movie : I18N.show);
+          const badge = escHtml({ movie: I18N.movie, episode: I18N.episode }[r.type] || I18N.show);
           const year = r.year ? ` (${r.year})` : '';
           return `<div class="lf-result-row" data-key="${escHtml(r.key)}" data-title="${escHtml(r.title)}" data-type="${r.type}">
             <span class="lf-badge">${badge}</span> ${escHtml(r.title)}${escHtml(year)}

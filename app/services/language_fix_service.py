@@ -6,6 +6,7 @@ stockée dans le conteneur MKV ; il n'y a aucun moyen de la corriger depuis l'UI
 Plex, d'où cet outil.
 """
 
+import itertools
 import logging
 import os
 import re
@@ -21,19 +22,62 @@ from app.i18n import tr
 logger = logging.getLogger(__name__)
 
 
+_MAX_RESULTS = 20
+_LIGATURE_RE = re.compile(r"oe|œ|ae|æ", re.IGNORECASE)
+_LIGATURES = {"oe": "œ", "œ": "œ", "ae": "æ", "æ": "æ"}
+_DIGRAPHS = {"œ": "oe", "æ": "ae"}
+
+
+def _spelling_variants(query: str) -> list:
+    """
+    Graphies à essayer pour une recherche : Plex ne traite pas « œ » et « oe »
+    comme équivalents. Chaque occurrence varie indépendamment (« Joe a du cœur »),
+    la requête d'origine reste en tête.
+    """
+    matches = list(_LIGATURE_RE.finditer(query))
+    if not matches:
+        return [query]
+
+    def build(choices):
+        out, pos = [], 0
+        for m, choice in zip(matches, choices):
+            out += [query[pos:m.start()], choice]
+            pos = m.end()
+        return "".join(out) + query[pos:]
+
+    options = []
+    for m in matches:
+        lig = _LIGATURES[m.group().lower()]
+        opts = [m.group(), _DIGRAPHS[lig], lig]
+        if m.start() == 0 or not query[m.start() - 1].isalnum():
+            opts.append(lig.upper())  # début de mot : « Œuvre »
+        options.append(list(dict.fromkeys(opts)))
+
+    # Plafond : évite une explosion de requêtes Plex sur une saisie atypique.
+    combos = itertools.islice(itertools.product(*options), 12)
+    return list(dict.fromkeys(build(c) for c in combos))
+
+
 def search_media(plex, query: str, libtype: str = "") -> list:
-    kwargs = {"title": query}
-    if libtype in ("movie", "show"):
-        kwargs["libtype"] = libtype
-    results = plex.library.search(**kwargs)[:20]
+    # Un type à la fois : séries et films passent avant les épisodes, qui ne
+    # peuvent donc pas les évincer de la limite de résultats.
+    libtypes = (libtype,) if libtype in ("movie", "show") else ("show", "movie", "episode")
+    variants = _spelling_variants(query)
+    found = {}
+    for lt in libtypes:
+        for variant in variants:
+            for r in plex.library.search(title=variant, libtype=lt):
+                found.setdefault(r.ratingKey, r)
+        if len(found) >= _MAX_RESULTS:
+            break
     return [
         {
             "key":   str(r.ratingKey),
-            "title": r.title,
-            "year":  getattr(r, "year", None),
+            "title": _display_title(r) if r.type == "episode" else r.title,
+            "year":  None if r.type == "episode" else getattr(r, "year", None),
             "type":  r.type,
         }
-        for r in results
+        for r in list(found.values())[:_MAX_RESULTS]
     ]
 
 

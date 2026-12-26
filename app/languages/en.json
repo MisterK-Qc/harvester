@@ -794,6 +794,7 @@
   "common.movie": "Movie",
   "common.show": "Show",
   "common.season": "Season",
+  "common.episode": "Episode",
   "common.episodes": "Episodes",
   "common.results_count": "{visible} of {total} result(s)",
   "common.yes": "yes",
