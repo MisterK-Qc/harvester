@@ -1,0 +1,29 @@
+{
+  "name": "Middle Earth Universe",
+  "summary": "Le Hobbit, Le Seigneur des anneaux et Les Anneaux de pouvoir, dans l'ordre chronologique.",
+  "items": [
+    {"title": "L'Ombre du Passé", "year": 2022, "type": "episode", "tmdb_id": 1865375, "imdb_id": "tt9788618", "tvdb_id": 8286853, "show_title": "The Lord of the Rings: The Rings of Power", "season": 1, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 1},
+    {"title": "À la dérive", "year": 2022, "type": "episode", "tmdb_id": 3592072, "imdb_id": "tt10582302", "tvdb_id": 8954345, "show_title": "The Lord of the Rings: The Rings of Power", "season": 1, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 2},
+    {"title": "Adar", "year": 2022, "type": "episode", "tmdb_id": 3838213, "imdb_id": "tt11609034", "tvdb_id": 8954346, "show_title": "The Lord of the Rings: The Rings of Power", "season": 1, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 3},
+    {"title": "La Grande Vague", "year": 2022, "type": "episode", "tmdb_id": 3838214, "imdb_id": "tt11609038", "tvdb_id": 8954347, "show_title": "The Lord of the Rings: The Rings of Power", "season": 1, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 4},
+    {"title": "Séparations", "year": 2022, "type": "episode", "tmdb_id": 3894853, "imdb_id": "tt11609040", "tvdb_id": 8954348, "show_title": "The Lord of the Rings: The Rings of Power", "season": 1, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 5},
+    {"title": "Udûn", "year": 2022, "type": "episode", "tmdb_id": 3894854, "imdb_id": "tt11609042", "tvdb_id": 8954349, "show_title": "The Lord of the Rings: The Rings of Power", "season": 1, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 6},
+    {"title": "L'oeil", "year": 2022, "type": "episode", "tmdb_id": 3894855, "imdb_id": "tt11609046", "tvdb_id": 8954350, "show_title": "The Lord of the Rings: The Rings of Power", "season": 1, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 7},
+    {"title": "Alliés", "year": 2022, "type": "episode", "tmdb_id": 3894856, "imdb_id": "tt11609048", "tvdb_id": 8954351, "show_title": "The Lord of the Rings: The Rings of Power", "season": 1, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 8},
+    {"title": "Les Anneaux des Elfes sous les Etoiles", "year": 2024, "type": "episode", "tmdb_id": 5347118, "imdb_id": "tt13580784", "tvdb_id": 10494676, "show_title": "The Lord of the Rings: The Rings of Power", "season": 2, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 1},
+    {"title": "Là où les étoiles sont étranges", "year": 2024, "type": "episode", "tmdb_id": 5348400, "imdb_id": "tt27580486", "tvdb_id": 10495892, "show_title": "The Lord of the Rings: The Rings of Power", "season": 2, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 2},
+    {"title": "L'Aigle et le Sceptre", "year": 2024, "type": "episode", "tmdb_id": 5348401, "imdb_id": "tt27580490", "tvdb_id": 10495893, "show_title": "The Lord of the Rings: The Rings of Power", "season": 2, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 3},
+    {"title": "L'aîné", "year": 2024, "type": "episode", "tmdb_id": 5348403, "imdb_id": "tt27580491", "tvdb_id": 10495894, "show_title": "The Lord of the Rings: The Rings of Power", "season": 2, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 4},
+    {"title": "Salles de Pierre", "year": 2024, "type": "episode", "tmdb_id": 5348405, "imdb_id": "tt27580494", "tvdb_id": 10495895, "show_title": "The Lord of the Rings: The Rings of Power", "season": 2, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 5},
+    {"title": "Où est-il ?", "year": 2024, "type": "episode", "tmdb_id": 5348408, "imdb_id": "tt27580495", "tvdb_id": 10495896, "show_title": "The Lord of the Rings: The Rings of Power", "season": 2, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 6},
+    {"title": "Condamné", "year": 2024, "type": "episode", "tmdb_id": 5348409, "imdb_id": "tt27580496", "tvdb_id": 10495897, "show_title": "The Lord of the Rings: The Rings of Power", "season": 2, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 7},
+    {"title": "L'Ombre et la Flamme", "year": 2024, "type": "episode", "tmdb_id": 5348411, "imdb_id": "tt27580497", "tvdb_id": 10495898, "show_title": "The Lord of the Rings: The Rings of Power", "season": 2, "show_tmdb_id": 84773, "show_tvdb_id": 367506, "show_imdb_id": "tt7631058", "episode": 8},
+    {"title": "Le seigneur des anneaux : La guerre des Rohirrim", "year": 2024, "type": "movie", "tmdb_id": 839033, "imdb_id": "tt14824600", "tvdb_id": 332952},
+    {"title": "The Hobbit: An Unexpected Journey", "year": 2012, "type": "movie", "tmdb_id": 49051, "imdb_id": "tt0903624", "tvdb_id": 138},
+    {"title": "The Hobbit: The Desolation of Smaug", "year": 2013, "type": "movie", "tmdb_id": 57158, "imdb_id": "tt1170358", "tvdb_id": 235},
+    {"title": "The Hobbit: The Battle of the Five Armies", "year": 2014, "type": "movie", "tmdb_id": 122917, "imdb_id": "tt2310332", "tvdb_id": 30},
+    {"title": "The Lord of the Rings: The Two Towers", "year": 2002, "type": "movie", "tmdb_id": 121, "imdb_id": "tt0167261", "tvdb_id": 157},
+    {"title": "The Lord of the Rings: The Two Towers", "year": 2002, "type": "movie", "tmdb_id": 121, "imdb_id": "tt0167261", "tvdb_id": 157},
+    {"title": "The Lord of the Rings: The Return of the King", "year": 2003, "type": "movie", "tmdb_id": 122, "imdb_id": "tt0167260", "tvdb_id": 74}
+  ]
+}

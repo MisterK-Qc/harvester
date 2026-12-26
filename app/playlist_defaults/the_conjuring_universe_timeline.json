@@ -1,0 +1,19 @@
+{
+  "name": "The Conjuring Universe Timeline",
+  "summary": "Conjuring, Annabelle, La Nonne et cie, dans l'ordre chronologique de l'histoire.",
+  "items": [
+    {"title": "The Conjuring: First Communion", "year": 2027, "type": "movie", "tmdb_id": 1544162, "imdb_id": null, "tvdb_id": null},
+    {"title": "The Nun", "year": 2018, "type": "movie", "tmdb_id": 439079, "imdb_id": "tt5814060", "tvdb_id": 85},
+    {"title": "The Nun II", "year": 2023, "type": "movie", "tmdb_id": 968051, "imdb_id": "tt10160976", "tvdb_id": 340887},
+    {"title": "Annabelle: Creation", "year": 2017, "type": "movie", "tmdb_id": 396422, "imdb_id": "tt5140878", "tvdb_id": 1198},
+    {"title": "Annabelle", "year": 2014, "type": "movie", "tmdb_id": 250546, "imdb_id": "tt3322940", "tvdb_id": 4756},
+    {"title": "Wolves at the Door", "year": 2016, "type": "movie", "tmdb_id": 363111, "imdb_id": null, "tvdb_id": null},
+    {"title": "The Curse of La Llorona", "year": 2019, "type": "movie", "tmdb_id": 480414, "imdb_id": "tt4913966", "tvdb_id": 16229},
+    {"title": "The Conjuring", "year": 2013, "type": "movie", "tmdb_id": 138843, "imdb_id": "tt1457767", "tvdb_id": 626},
+    {"title": "The Revenge of La Llorona", "year": 2027, "type": "movie", "tmdb_id": 1533611, "imdb_id": null, "tvdb_id": null},
+    {"title": "Annabelle Comes Home", "year": 2019, "type": "movie", "tmdb_id": 521029, "imdb_id": "tt8350360", "tvdb_id": 16669},
+    {"title": "The Conjuring 2", "year": 2016, "type": "movie", "tmdb_id": 259693, "imdb_id": "tt3065204", "tvdb_id": 913},
+    {"title": "The Conjuring: The Devil Made Me Do It", "year": 2021, "type": "movie", "tmdb_id": 423108, "imdb_id": "tt7069210", "tvdb_id": 25153},
+    {"title": "The Conjuring: Last Rites", "year": 2025, "type": "movie", "tmdb_id": 1038392, "imdb_id": "tt22898462", "tvdb_id": 346014}
+  ]
+}
