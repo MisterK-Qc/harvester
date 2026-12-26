@@ -179,7 +179,7 @@
 
   <!-- ── Formulaire ── -->
   <div class="pl-form-card">
-    {% if not trakt_client_id %}
+    {% if not wetrakr_api_key %}
     <div class="warning-box" style="margin-bottom:.75rem;">
       {{ t("playlist.no_client_id") }}
       <a href="{{ url_for('config.config_page') }}">{{ t("playlist.go_config") }}</a>
@@ -190,7 +190,7 @@
       <div style="flex: 2 1 300px;">
         <label for="pl-url">{{ t("playlist.trakt_url") }}</label>
         <input type="url" id="pl-url"
-               placeholder="https://trakt.tv/users/username/lists/my-list"
+               placeholder="https://wetrakr.com/lists/12345"
                spellcheck="false">
       </div>
       <div>
@@ -201,7 +201,7 @@
       </div>
     </div>
 
-    {% if not trakt_client_id %}
+    {% if not wetrakr_api_key %}
     <div>
       <label for="pl-client-id">{{ t("playlist.client_id_override") }}</label>
       <input type="text" id="pl-client-id" placeholder="{{ t('playlist.client_id_placeholder') }}" spellcheck="false">
@@ -211,7 +211,7 @@
     {% endif %}
 
     <div style="margin-top:.5rem; display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
-      <button class="button-primary" id="pl-preview-btn" {% if not trakt_client_id %}disabled{% endif %}>
+      <button class="button-primary" id="pl-preview-btn" {% if not wetrakr_api_key %}disabled{% endif %}>
         {{ t("playlist.preview_btn") }}
       </button>
       <button class="button-secondary" id="pl-scratch-btn">

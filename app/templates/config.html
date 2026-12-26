@@ -121,6 +121,12 @@
                  placeholder="{{ t('config.tmdb_key_placeholder') }}" spellcheck="false">
         </div>
         <div>
+          <label for="wetrakr_api_key">{{ t("config.wetrakr_key") }}</label>
+          <input type="text" id="wetrakr_api_key" name="wetrakr_api_key"
+                 value="{{ config.get('WETRAKR_API_KEY','') }}"
+                 placeholder="{{ t('config.wetrakr_key_placeholder') }}" spellcheck="false">
+        </div>
+        <div>
           <label for="trakt_client_id">{{ t("config.trakt_key") }}</label>
           <input type="text" id="trakt_client_id" name="trakt_client_id"
                  value="{{ config.get('TRAKT_CLIENT_ID','') }}"

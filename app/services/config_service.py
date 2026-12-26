@@ -8,6 +8,7 @@ DEFAULT_CONFIG = {
     "FTP_SERVERS": [],          # Liste des serveurs FTP configurés
     "TMDB_API_KEY": "",
     "TRAKT_CLIENT_ID": "",
+    "WETRAKR_API_KEY": "",
     "REFRESH_DELAY_DAYS": 30,
     "REFRESH_TIME": "03:00",
 
@@ -134,6 +135,7 @@ def normalize_config(raw: dict | None) -> dict:
 
     cfg["TMDB_API_KEY"]      = str(raw.get("TMDB_API_KEY",      cfg["TMDB_API_KEY"])      or "")
     cfg["TRAKT_CLIENT_ID"]   = str(raw.get("TRAKT_CLIENT_ID",   cfg["TRAKT_CLIENT_ID"])   or "")
+    cfg["WETRAKR_API_KEY"]   = str(raw.get("WETRAKR_API_KEY",   cfg["WETRAKR_API_KEY"])   or "").strip()
     cfg["REFRESH_DELAY_DAYS"] = _safe_int(raw.get("REFRESH_DELAY_DAYS"), cfg["REFRESH_DELAY_DAYS"])
     cfg["REFRESH_TIME"] = str(raw.get("REFRESH_TIME", cfg["REFRESH_TIME"]) or "03:00")
     cfg["LOG_RETENTION_DAYS"] = _safe_int(raw.get("LOG_RETENTION_DAYS"), 7)
@@ -341,6 +343,7 @@ def build_config_from_form(form) -> dict:
     return normalize_config({
         "TMDB_API_KEY":    form.get("tmdb_api_key", ""),
         "TRAKT_CLIENT_ID": form.get("trakt_client_id", ""),
+        "WETRAKR_API_KEY": form.get("wetrakr_api_key", ""),
         "REFRESH_DELAY_DAYS": form.get("refresh_delay_days", 30),
         "REFRESH_TIME": form.get("refresh_time", "03:00"),
         "LOG_RETENTION_DAYS": form.get("log_retention_days", 7),

@@ -5,6 +5,7 @@ from flask import Blueprint, render_template, request, session, redirect, url_fo
 
 from ..services.config_service import load_config
 from ..services.trakt_service import fetch_trakt_list
+from ..services.wetrakr_service import fetch_wetrakr_list, is_wetrakr_url
 from ..services.playlist_service import (
     _get_local_server, _build_guid_index, _guid_lookup,
     _find_by_title, _find_episode, _find_season,
@@ -24,11 +25,12 @@ from ..i18n import tr
 playlist_bp = Blueprint("playlist", __name__, url_prefix="/playlists")
 
 
-def _resolve_client_id(data: dict) -> str:
-    cid = (data.get("client_id") or "").strip()
-    if not cid:
-        cid = load_config().get("TRAKT_CLIENT_ID", "").strip()
-    return cid
+def _resolve_key(data: dict, config_key: str) -> str:
+    """Clé saisie temporairement dans le formulaire, sinon celle de la config."""
+    key = (data.get("client_id") or "").strip()
+    if not key:
+        key = (load_config().get(config_key, "") or "").strip()
+    return key
 
 
 @playlist_bp.route("/")
@@ -38,13 +40,14 @@ def playlists_page():
     cfg = load_config()
     return render_template(
         "playlists.html",
-        trakt_client_id=cfg.get("TRAKT_CLIENT_ID", ""),
+        wetrakr_api_key=cfg.get("WETRAKR_API_KEY", ""),
     )
 
 
 @playlist_bp.route("/preview", methods=["POST"])
 def preview_playlist():
-    """Fetch Trakt list + match against Plex — sans créer la playlist."""
+    """Lit une liste WeTrakr (ou Trakt, ancien format) et la matche contre Plex,
+    sans créer la playlist. Le champ JSON garde son nom historique `trakt_url`."""
     if not session.get("logged_in"):
         return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
@@ -53,21 +56,30 @@ def preview_playlist():
         return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
 
     data      = request.get_json(silent=True) or {}
-    trakt_url = (data.get("trakt_url") or "").strip()
-    client_id = _resolve_client_id(data)
+    list_url  = (data.get("trakt_url") or "").strip()
+    if not list_url:
+        return jsonify({"ok": False, "error": tr("msg.wetrakr_url_missing")}), 400
 
-    if not client_id:
-        return jsonify({"ok": False, "error": tr("msg.trakt_id_missing")}), 400
-    if not trakt_url:
-        return jsonify({"ok": False, "error": tr("msg.trakt_url_missing")}), 400
-
+    # WeTrakr par défaut ; une URL trakt.tv reste acceptée si un Client ID
+    # Trakt est encore configuré (anciennes listes).
+    use_trakt = "trakt.tv" in list_url.lower() and not is_wetrakr_url(list_url)
     try:
-        list_name, trakt_items = fetch_trakt_list(client_id, trakt_url)
+        if use_trakt:
+            client_id = _resolve_key(data, "TRAKT_CLIENT_ID")
+            if not client_id:
+                return jsonify({"ok": False, "error": tr("msg.trakt_id_missing")}), 400
+            list_name, trakt_items = fetch_trakt_list(client_id, list_url)
+        else:
+            api_key = _resolve_key(data, "WETRAKR_API_KEY")
+            if not api_key:
+                return jsonify({"ok": False, "error": tr("msg.wetrakr_key_missing")}), 400
+            list_name, trakt_items = fetch_wetrakr_list(api_key, list_url)
     except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     except Exception as exc:
-        current_app.logger.exception("[PLAYLIST] Erreur fetch Trakt")
-        return jsonify({"ok": False, "error": tr("msg.trakt_error", error=exc)}), 500
+        current_app.logger.exception("[PLAYLIST] Erreur lecture liste %s", "Trakt" if use_trakt else "WeTrakr")
+        key = "msg.trakt_error" if use_trakt else "msg.wetrakr_error"
+        return jsonify({"ok": False, "error": tr(key, error=exc)}), 500
 
     try:
         result = _build_preview_response(plex_token, list_name, trakt_items)
