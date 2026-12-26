@@ -157,7 +157,7 @@ def normalize_items(raw_items: list) -> list[dict]:
 def fetch_wetrakr_list(api_key: str, url: str) -> tuple[str, list[dict]]:
     """
     Lit une liste publique WeTrakr. Retourne (nom_de_la_liste, items_normalisés),
-    dans l'ordre de la liste (list_item_rank quand la liste est triée par rang).
+    dans l'ordre manuel du propriétaire (editor_rank : éléments épinglés en tête, puis le rang).
     Lève ValueError pour une URL invalide, une liste privée/introuvable ou une clé refusée.
     """
     if not api_key:
@@ -169,18 +169,13 @@ def fetch_wetrakr_list(api_key: str, url: str) -> tuple[str, list[dict]]:
 
     raw_items, page = [], 1
     while page <= MAX_PAGES:
-        resp = _get(api_key, f"/lists/{list_id}/items/all", {"page": page, "limit": PAGE_LIMIT})
+        resp = _get(api_key, f"/lists/{list_id}/items/all", {"page": page, "limit": PAGE_LIMIT, "sort_by": "editor_rank", "sort_dir": "asc"})
         batch = resp.json() or []
         raw_items.extend(batch)
         page_count = int(resp.headers.get("X-Pagination-Page-Count", "1") or 1)
         if page >= page_count or not batch:
             break
         page += 1
-
-    if meta.get("sort_by", "rank") == "rank" and all(i.get("list_item_rank") is not None for i in raw_items):
-        raw_items.sort(key=lambda i: i["list_item_rank"])
-        if meta.get("sort_how") == "desc":
-            raw_items.reverse()
 
     items = normalize_items(raw_items)
     logger.info("[WETRAKR] Liste %s « %s » : %d éléments (%d normalisés)", list_id, name, len(raw_items), len(items))
