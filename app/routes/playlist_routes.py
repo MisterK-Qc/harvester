@@ -9,9 +9,11 @@ from ..services.playlist_service import (
     _get_local_server, _build_guid_index, _guid_lookup,
     _find_by_title, _find_episode, _find_season,
     match_trakt_items, create_or_update_playlist,
+    rename_plex_playlist, delete_plex_playlist,
 )
 from ..services.playlist_store_service import (
     list_playlists, upsert_playlist, get_playlist, delete_playlist,
+    rename_playlist_by_name, delete_playlist_by_name,
 )
 from ..services.playlist_defaults_service import (
     list_default_playlists, load_default_playlist,
@@ -549,6 +551,42 @@ def plex_playlist_items_by_key(playlist_key):
         return jsonify({"ok": True, "name": playlist.title, "items": result})
     except Exception as exc:
         current_app.logger.exception("[PLAYLIST] Erreur load plex playlist items")
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@playlist_bp.route("/plex-playlists/<int:playlist_key>/rename", methods=["POST"])
+def rename_plex_playlist_route(playlist_key):
+    """Renomme une playlist dans Plex, chez les usagers partagés et dans le store Harvester."""
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    new_name = ((request.get_json(silent=True) or {}).get("name") or "").strip()
+    if not new_name:
+        return jsonify({"ok": False, "error": tr("msg.playlist_name_missing")}), 400
+    try:
+        plex     = _get_local_server(get_plex_token())
+        old_name = rename_plex_playlist(plex, playlist_key, new_name)
+        saved    = rename_playlist_by_name(old_name, new_name) if old_name != new_name else False
+        return jsonify({"ok": True, "name": new_name, "saved_renamed": saved})
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 409
+    except Exception as exc:
+        current_app.logger.exception("[PLAYLIST] Erreur renommage playlist Plex")
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@playlist_bp.route("/plex-playlists/<int:playlist_key>", methods=["DELETE"])
+def delete_plex_playlist_route(playlist_key):
+    """Supprime une playlist dans Plex, chez les usagers partagés et dans le store
+    Harvester (sinon le sync automatique la recréerait au prochain passage)."""
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    try:
+        plex  = _get_local_server(get_plex_token())
+        name  = delete_plex_playlist(plex, playlist_key)
+        saved = delete_playlist_by_name(name)
+        return jsonify({"ok": True, "name": name, "saved_deleted": saved})
+    except Exception as exc:
+        current_app.logger.exception("[PLAYLIST] Erreur suppression playlist Plex")
         return jsonify({"ok": False, "error": str(exc)}), 500
 
 

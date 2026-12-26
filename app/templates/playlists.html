@@ -267,6 +267,12 @@
     newly: {{ t("playlist.newly_available") | tojson }},
     pushed: {{ t("playlist.auto_pushed") | tojson }},
     rechecking: {{ t("playlist.rechecking") | tojson }},
+    plex_rename: {{ t("playlist.plex_rename_btn") | tojson }},
+    plex_delete: {{ t("playlist.plex_delete_btn") | tojson }},
+    plex_rename_prompt: {{ t("playlist.plex_rename_prompt") | tojson }},
+    plex_renamed: {{ t("playlist.plex_renamed") | tojson }},
+    plex_delete_confirm: {{ t("playlist.plex_delete_confirm") | tojson }},
+    plex_deleted: {{ t("playlist.plex_deleted") | tojson }},
   };
   const previewBtn = document.getElementById('pl-preview-btn');
   const scratchBtn = document.getElementById('pl-scratch-btn');
@@ -1453,11 +1459,16 @@
             `<div class="pl-saved-row" style="cursor:pointer;" data-plkey="${escHtml(p.key)}" data-plname="${escHtml(p.name)}">
               <span class="pl-saved-name">${escHtml(p.name)}</span>
               <span class="pl-saved-meta">${p.count != null ? p.count + ' items' : ''}</span>
+              <button class="pl-remove-btn" data-plrename="${escHtml(p.key)}" title="${escHtml(_P.plex_rename)}">✏️</button>
+              <button class="pl-remove-btn" data-pldel="${escHtml(p.key)}" title="${escHtml(_P.plex_delete)}">🗑️</button>
             </div>`
           ).join('');
 
+          bindPlexPlaylistActions();
+
           importPlexList.querySelectorAll('[data-plkey]').forEach(row => {
-            row.addEventListener('click', () => {
+            row.addEventListener('click', (ev) => {
+              if (ev.target.closest('[data-plrename],[data-pldel]')) return;
               const key  = row.dataset.plkey;
               const name = row.dataset.plname;
               row.innerHTML = `<span class="pl-spinner" style="width:14px;height:14px;margin:.2rem .4rem;"></span> ${escHtml(name)}`;
@@ -1505,6 +1516,56 @@
         });
     }
   });
+
+  // ── Gestion des playlists Plex (renommer / supprimer dans Plex) ───────────
+  function reloadPlexPlaylists() {
+    _plexPlLoaded = false;
+    importPlexPanel.style.display = 'none';
+    importPlexList.innerHTML = '<span class="pl-spinner" style="margin:.75rem;"></span>';
+    importPlexBtn.click();
+    loadSavedPlaylists();
+  }
+
+  function bindPlexPlaylistActions() {
+    importPlexList.querySelectorAll('[data-plrename]').forEach(btn => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const oldName = btn.closest('[data-plkey]').dataset.plname;
+        const newName = (prompt(_P.plex_rename_prompt, oldName) || '').trim();
+        if (!newName || newName === oldName) return;
+        btn.disabled = true;
+        fetch(`/playlists/plex-playlists/${btn.dataset.plrename}/rename`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({name: newName}),
+        })
+          .then(r => r.json())
+          .then(data => {
+            if (!data.ok) { btn.disabled = false; showError(data.error || '{{ t("playlist.error_generic") }}'); return; }
+            statusEl.textContent = i18nFmt(_P.plex_renamed, {old: oldName, name: data.name});
+            reloadPlexPlaylists();
+          })
+          .catch(() => { btn.disabled = false; showError(I18N.network_error); });
+      });
+    });
+
+    importPlexList.querySelectorAll('[data-pldel]').forEach(btn => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const name = btn.closest('[data-plkey]').dataset.plname;
+        if (!confirm(i18nFmt(_P.plex_delete_confirm, {name}))) return;
+        btn.disabled = true;
+        fetch(`/playlists/plex-playlists/${btn.dataset.pldel}`, {method: 'DELETE'})
+          .then(r => r.json())
+          .then(data => {
+            if (!data.ok) { btn.disabled = false; showError(data.error || '{{ t("playlist.error_generic") }}'); return; }
+            statusEl.textContent = i18nFmt(_P.plex_deleted, {name: data.name});
+            reloadPlexPlaylists();
+          })
+          .catch(() => { btn.disabled = false; showError(I18N.network_error); });
+      });
+    });
+  }
 
   // ── IMPORTER UNE PLAYLIST D'UNIVERS MAISON ─────────────────────────────────
   const importDefaultsBtn   = document.getElementById('pl-import-defaults-btn');

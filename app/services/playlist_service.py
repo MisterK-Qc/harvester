@@ -307,6 +307,63 @@ def _sync_playlist_to_users(plex, playlist):
             logger.warning("[PLAYLIST] Échec du partage de '%s' avec %s : %s", playlist.title, username, e)
 
 
+def _shared_user_servers(plex):
+    """Itère (username, serveur vu par cet usager) pour chaque usager Home/géré
+    qui a accès à ce serveur — là où _sync_playlist_to_users a copié la playlist."""
+    try:
+        account = plex.myPlexAccount()
+    except Exception:
+        logger.warning("[PLAYLIST] Impossible d'obtenir le compte Plex (copies des usagers ignorées)")
+        return
+    for user in account.users():
+        if user is None or user.title == account.username:
+            continue
+        if plex.machineIdentifier not in [s.machineIdentifier for s in user.servers]:
+            continue
+        try:
+            yield user.title, plex.switchUser(user.title)
+        except Exception as e:
+            logger.warning("[PLAYLIST] Impossible d'agir comme %s : %s", user.title, e)
+
+
+# ── Gestion des playlists Plex existantes ────────────────────────────────────
+
+def rename_plex_playlist(plex, playlist_key: int, new_name: str) -> str:
+    """Renomme une playlist Plex (et ses copies chez les usagers partagés).
+    Retourne l'ancien nom. Lève ValueError si le nouveau nom est déjà pris."""
+    playlist = plex.fetchItem(playlist_key)
+    old_name = playlist.title
+    if new_name == old_name:
+        return old_name
+    if any(p.title == new_name for p in plex.playlists()):
+        raise ValueError(tr("msg.playlist_name_taken", name=new_name))
+
+    playlist.editTitle(new_name)
+    logger.info("[PLAYLIST] Playlist Plex '%s' renommée en '%s'", old_name, new_name)
+    for username, user_plex in _shared_user_servers(plex):
+        try:
+            user_plex.playlist(old_name).editTitle(new_name)
+        except Exception:
+            pass  # pas de copie chez cet usager
+    return old_name
+
+
+def delete_plex_playlist(plex, playlist_key: int) -> str:
+    """Supprime une playlist Plex (et ses copies chez les usagers partagés).
+    Retourne le nom de la playlist supprimée."""
+    playlist = plex.fetchItem(playlist_key)
+    name = playlist.title
+    playlist.delete()
+    logger.info("[PLAYLIST] Playlist Plex '%s' supprimée", name)
+    for username, user_plex in _shared_user_servers(plex):
+        try:
+            user_plex.playlist(name).delete()
+            logger.info("[PLAYLIST] Copie de '%s' supprimée chez %s", name, username)
+        except Exception:
+            pass  # pas de copie chez cet usager
+    return name
+
+
 # ── Création de playlist ──────────────────────────────────────────────────────
 
 def create_or_update_playlist(plex, name: str, plex_items: list):

@@ -1,0 +1,23 @@
+{
+  "name": "Alien-Predator Universe",
+  "summary": "Films et séries Alien et Predator, dans l'ordre chronologique de l'histoire.",
+  "items": [
+    {"title": "Predator: Killer of Killers", "year": 2025, "type": "movie", "tmdb_id": 1376434, "imdb_id": "tt36463894", "tvdb_id": null},
+    {"title": "Prey", "year": 2022, "type": "movie", "tmdb_id": 766507, "imdb_id": "tt11866324", "tvdb_id": null},
+    {"title": "Predator", "year": 1987, "type": "movie", "tmdb_id": 106, "imdb_id": "tt0093773", "tvdb_id": null},
+    {"title": "Predator 2", "year": 1990, "type": "movie", "tmdb_id": 169, "imdb_id": "tt0100403", "tvdb_id": null},
+    {"title": "AVP: Alien vs. Predator", "year": 2004, "type": "movie", "tmdb_id": 395, "imdb_id": "tt0370263", "tvdb_id": null},
+    {"title": "Aliens vs Predator: Requiem", "year": 2007, "type": "movie", "tmdb_id": 440, "imdb_id": "tt0758730", "tvdb_id": null},
+    {"title": "The Predator", "year": 2018, "type": "movie", "tmdb_id": 346910, "imdb_id": "tt3829266", "tvdb_id": null},
+    {"title": "Predators", "year": 2010, "type": "movie", "tmdb_id": 34851, "imdb_id": "tt1424381", "tvdb_id": null},
+    {"title": "Prometheus", "year": 2012, "type": "movie", "tmdb_id": 70981, "imdb_id": "tt1446714", "tvdb_id": null},
+    {"title": "Alien: Covenant", "year": 2017, "type": "movie", "tmdb_id": 126889, "imdb_id": "tt2316204", "tvdb_id": null},
+    {"title": "Alien: Earth", "year": 2025, "type": "show", "tmdb_id": 157239, "imdb_id": "tt13623632", "tvdb_id": 458912},
+    {"title": "Alien", "year": 1979, "type": "movie", "tmdb_id": 348, "imdb_id": "tt0078748", "tvdb_id": null},
+    {"title": "Predator: Badlands", "year": 2025, "type": "movie", "tmdb_id": 1242898, "imdb_id": "tt31227572", "tvdb_id": null},
+    {"title": "Alien: Romulus", "year": 2024, "type": "movie", "tmdb_id": 945961, "imdb_id": "tt18412256", "tvdb_id": null},
+    {"title": "Aliens", "year": 1986, "type": "movie", "tmdb_id": 679, "imdb_id": "tt0090605", "tvdb_id": null},
+    {"title": "Alien³", "year": 1992, "type": "movie", "tmdb_id": 8077, "imdb_id": "tt0103644", "tvdb_id": null},
+    {"title": "Alien Resurrection", "year": 1997, "type": "movie", "tmdb_id": 8078, "imdb_id": "tt0118583", "tvdb_id": null}
+  ]
+}
