@@ -1015,6 +1015,7 @@
   "log.ma_merge_ok": "  ✅ Merge succeeded: {output_name}",
   "log.ma_original_moved": "  Original moved: {path_name} → originals/",
   "log.ma_output_small": "  ⚠️ Output file looks too small",
+  "log.ma_subs_failed": "  ⚠️ Subtitles could not be extracted, merging without them: {path_name}",
   "log.ma_mux_failed": "  ❌ Muxing failed",
   "log.ma_final_mux": "  → Final merge...",
   "log.ma_fix_failed": "  ❌ Correction failed ({lang})",

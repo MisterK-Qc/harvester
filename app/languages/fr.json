@@ -1015,6 +1015,7 @@
   "log.ma_merge_ok": "  ✅ Fusion réussie: {output_name}",
   "log.ma_original_moved": "  Original déplacé: {path_name} → originals/",
   "log.ma_output_small": "  ⚠️ Fichier de sortie semble trop petit",
+  "log.ma_subs_failed": "  ⚠️ Sous-titres non extraits, fusion sans eux : {path_name}",
   "log.ma_mux_failed": "  ❌ Échec du muxing",
   "log.ma_final_mux": "  → Fusion finale...",
   "log.ma_fix_failed": "  ❌ Échec correction ({lang})",
