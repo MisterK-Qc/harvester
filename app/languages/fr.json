@@ -655,6 +655,7 @@
   "tools.rename_stat_unidentified": "non identifiés",
   "tools.rename_stat_corrupted": "corrompus",
   "tools.enter_path": "Entre un chemin.",
+  "tools.ma_speed_tip": "💡 <strong>Durée :</strong> un film 4K peut prendre environ 25 minutes, parfois plus, si les fichiers sont sur un disque dur (non SSD), car la lecture et l'écriture se font sur le même disque. Pour aller plus vite, place le dossier de travail sur un SSD et évite les gros transferts pendant la fusion.",
   "tools.ma_desc": "Fusionne des MKV en plusieurs langues en un seul fichier multi-audio via <code>alass</code> + <code>ffmpeg</code>. Les originaux sont déplacés dans <code>originals/</code>.",
   "tools.ma_missing_deps": "❌ Dépendances manquantes : <strong>{deps}</strong> — rebuild l'image Docker.",
   "tools.ma_mode": "Mode",

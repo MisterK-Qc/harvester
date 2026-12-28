@@ -655,6 +655,7 @@
   "tools.rename_stat_unidentified": "unidentified",
   "tools.rename_stat_corrupted": "corrupted",
   "tools.enter_path": "Enter a path.",
+  "tools.ma_speed_tip": "💡 <strong>Duration:</strong> a 4K movie can take about 25 minutes, sometimes longer, if the files are on a hard drive (not an SSD), because reading and writing happen on the same disk. To speed things up, put the working folder on an SSD and avoid large transfers during the merge.",
   "tools.ma_desc": "Merges MKV files in different languages into a single multi-audio file using <code>alass</code> + <code>ffmpeg</code>. The originals are moved to <code>originals/</code>.",
   "tools.ma_missing_deps": "❌ Missing dependencies: <strong>{deps}</strong> — rebuild the Docker image.",
   "tools.ma_mode": "Mode",
