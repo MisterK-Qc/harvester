@@ -1751,6 +1751,15 @@ _EDL_SAME_OFFSET_S = 0.05
 _EDL_CROSS_LANG_OFFSET_S = 0.25  # tolérance quand les deux pistes comparées diffèrent de langue
 _EDL_BOUNDARY_PRECISION_S = 0.75
 _EDL_PROBE_WINDOW_S = 6.0
+_EDL_MISMATCH_CONF = 0.4   # même langue : en dessous partout, ce n'est pas le même épisode
+
+
+class ContentMismatch(Exception):
+    """La secondaire ne contient pas le même épisode/film que la référence."""
+
+    def __init__(self, conf: float):
+        super().__init__(f"best conf {conf:.2f}")
+        self.conf = conf
 
 
 def _edl_envelope(path: Path, audio_idx: int, start: float, dur: float):
@@ -1882,11 +1891,17 @@ def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[li
     #    confirmée par au moins deux d'entre eux (une seule mesure large peut
     #    s'accrocher à une fausse correspondance).
     wide = []
+    best_conf = 0.0
     for frac in (0.15, 0.35, 0.55, 0.75):
         off, conf = _edl_locate(ref.path, 0, sec.path, sec_idx, duration * frac, 0.0,
                                 _EDL_INIT_SEARCH_S, window=60.0)
+        best_conf = max(best_conf, conf)
         if off is not None and conf >= _EDL_MIN_CONF:
             wide.append((off, conf))
+    # Même langue des deux côtés : un même épisode corrèle à ~0,99. Rien nulle
+    # part = pas le même contenu (numérotation décalée entre les deux sources).
+    if not cross_lang and best_conf < _EDL_MISMATCH_CONF:
+        raise ContentMismatch(best_conf)
     agreed = [w for w in wide if sum(abs(w[0] - o[0]) <= 1.0 for o in wide) >= 2]
     if agreed:
         guess = max(agreed, key=lambda w: w[1])[0]
@@ -1903,6 +1918,13 @@ def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[li
     t = 30.0
     while t + _EDL_WINDOW_S < duration - 10:
         off, conf = _edl_locate(ref.path, 0, sec.path, sec_idx, t, guess, _EDL_SEARCH_S)
+        if off is None or conf < _EDL_MIN_CONF:
+            # Hors de portée du décalage courant (début avant le 1er saut, saut de
+            # plus de 15 s) : recherche large, retenue seulement si très fiable.
+            w_off, w_conf = _edl_locate(ref.path, 0, sec.path, sec_idx, t, guess,
+                                        _EDL_INIT_SEARCH_S)
+            if w_off is not None and w_conf >= _EDL_STRONG_CONF:
+                off, conf = w_off, w_conf
         if off is not None and conf >= _EDL_MIN_CONF:
             probes.append((t, off))
             # Suit le décalage seulement quand deux mesures de suite concordent.
@@ -1930,9 +1952,15 @@ def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[li
             runs[-1].append(p)
         else:
             runs.append([p])
-    # Une dérive de vitesse donne un palier par mesure : ce n'est pas un montage.
+    # Une dérive de vitesse donne un palier par mesure (ou presque), séparés de
+    # petits pas : ce n'est pas un montage. Des paliers stables de plusieurs
+    # mesures, ou des sauts francs (coupes), restent un montage même nombreux
+    # sur un épisode court (Daria : coupes de 7–10 s suivies d'ajustements < 1 s).
     if len(runs) > max(2, len(kept) // 4):
-        return None
+        jumps = [abs(float(np.median([q[1] for q in b])) - float(np.median([q[1] for q in a])))
+                 for a, b in zip(runs, runs[1:])]
+        if float(np.median(jumps)) < 1.0 and len(kept) / len(runs) < 2.5:
+            return None
     # Un palier d'une seule mesure est une aberration : on l'écarte, puis on
     # réunit les paliers voisins redevenus identiques.
     runs = [r for r in runs if len(r) >= 2]
@@ -2442,22 +2470,28 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                 # manuels (hint_*) gardent l'analyse multi-segments.
                 if not (hint_offset_ms or hint_atempo):
                     speed = _speed_factor(ref, vinfo)
-                    if speed != 1.0:
-                        # Cadence différente (PAL) : audio remis à la vitesse de la
-                        # référence avant l'analyse, qui ne voit plus qu'un décalage.
-                        _log(tr("log.ma_speed_adjust", lang=lang.upper(), factor=f"{speed:.5f}",
-                                sec_fps=f"{vinfo.fps:.3f}", ref_fps=f"{ref.fps:.3f}"))
-                        adjusted = _speed_adjust_audio(vinfo, speed, tmp / f"speed_{lang}.mka")
-                        edl = _analyze_edit_sync(ref, adjusted, lang) if adjusted else None
-                        if edl is not None:
-                            sync_results.append((lang, vinfo, 0.0, [], edl, adjusted.path, speed))
-                            continue
-                        _log(tr("log.ma_speed_adjust_failed", lang=lang.upper()))
-                    else:
-                        edl = _analyze_edit_sync(ref, vinfo, lang)
-                        if edl is not None:
-                            sync_results.append((lang, vinfo, 0.0, [], edl, vinfo.path, 1.0))
-                            continue
+                    try:
+                        if speed != 1.0:
+                            # Cadence différente (PAL) : audio remis à la vitesse de la
+                            # référence avant l'analyse, qui ne voit plus qu'un décalage.
+                            _log(tr("log.ma_speed_adjust", lang=lang.upper(), factor=f"{speed:.5f}",
+                                    sec_fps=f"{vinfo.fps:.3f}", ref_fps=f"{ref.fps:.3f}"))
+                            adjusted = _speed_adjust_audio(vinfo, speed, tmp / f"speed_{lang}.mka")
+                            edl = _analyze_edit_sync(ref, adjusted, lang) if adjusted else None
+                            if edl is not None:
+                                sync_results.append((lang, vinfo, 0.0, [], edl, adjusted.path, speed))
+                                continue
+                            _log(tr("log.ma_speed_adjust_failed", lang=lang.upper()))
+                        else:
+                            edl = _analyze_edit_sync(ref, vinfo, lang)
+                            if edl is not None:
+                                sync_results.append((lang, vinfo, 0.0, [], edl, vinfo.path, 1.0))
+                                continue
+                    except ContentMismatch as exc:
+                        # Fusionner donnerait l'audio d'un autre épisode : fichiers laissés intacts.
+                        _log(tr("log.ma_content_mismatch", lang=lang.upper(),
+                                path_name=vinfo.path.name, conf=f"{exc.conf:.2f}"))
+                        return False
                 _log(tr("log.ma_delta_multiseg", lang=lang.upper(), delta=f"{delta:.1f}"))
                 offset, segs = _analyze_multi_segment_sync(
                     ref.path, vinfo.path, ref.duration, vinfo.duration,
