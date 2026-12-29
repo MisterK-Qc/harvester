@@ -1762,13 +1762,15 @@ class ContentMismatch(Exception):
         self.conf = conf
 
 
-def _edl_envelope(path: Path, audio_idx: int, start: float, dur: float):
+def _edl_envelope(path: Path, audio_idx: int, start: float, dur: float, af: str = ""):
     """Enveloppe log-RMS (10 ms) de la piste audio n° audio_idx (ordre ffmpeg a:N)."""
     import numpy as np
     start = max(start, 0.0)
     cmd = ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
-           "-i", str(path), "-map", f"0:a:{audio_idx}", "-ac", "1", "-ar", "8000",
-           "-f", "s16le", "pipe:1"]
+           "-i", str(path), "-map", f"0:a:{audio_idx}", "-ac", "1", "-ar", "8000"]
+    if af:
+        cmd += ["-af", af]
+    cmd += ["-f", "s16le", "pipe:1"]
     try:
         out = subprocess.run(cmd, capture_output=True, timeout=120).stdout
     except subprocess.TimeoutExpired:
@@ -1782,12 +1784,12 @@ def _edl_envelope(path: Path, audio_idx: int, start: float, dur: float):
 
 
 def _edl_locate(ref_path, ref_idx, sec_path, sec_idx, t, guess, search,
-                window: float = _EDL_WINDOW_S):
+                window: float = _EDL_WINDOW_S, af: str = ""):
     """Décalage (temps secondaire − temps référence) du contenu en t, et confiance."""
     import numpy as np
-    a = _edl_envelope(ref_path, ref_idx, t, window)
+    a = _edl_envelope(ref_path, ref_idx, t, window, af)
     sec_start = max(t + guess - search, 0.0)
-    b = _edl_envelope(sec_path, sec_idx, sec_start, window + 2 * search)
+    b = _edl_envelope(sec_path, sec_idx, sec_start, window + 2 * search, af)
     if a is None or b is None or len(b) <= len(a):
         return None, 0.0
     a = a - a.mean()
@@ -1864,7 +1866,109 @@ def _speed_adjust_audio(sec: VideoInfo, factor: float, dst: Path) -> Optional[Vi
     return _get_video_info(dst)
 
 
-def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[list]:
+_VOICE_AF = "highpass=f=300,lowpass=f=3400"
+
+
+def _estimate_speed(ref: VideoInfo, sec: VideoInfo, refine: bool = False) -> Optional[float]:
+    """Facteur atempo pour ramener la secondaire à la vitesse de la référence, ou None.
+
+    Une vitesse différente fait dériver le décalage linéairement, coupes en plus.
+    On mesure le décalage chaque minute et on prend la pente commune des
+    tronçons sans coupe (régression groupée). Première passe : fenêtres de 20 s
+    filtrées sur la voix, que le glissement brouille moins ; refine=True : audio
+    déjà corrigé, fenêtres de 30 s non filtrées, pour l'écart résiduel.
+    """
+    import numpy as np
+    duration = _stream_durations(ref.path)[0] or ref.duration
+    if duration < 5 * 60:
+        return None
+    idx = _pick_analysis_track(ref, sec)
+    window, af = (30.0, "") if refine else (20.0, _VOICE_AF)
+    min_conf = 0.5 if refine else 0.3
+    pts = []
+    t = 60.0
+    while t + window < duration - 30:
+        off, conf = _edl_locate(ref.path, 0, sec.path, idx, t, 0.0, 150.0, window=window, af=af)
+        if off is not None and conf >= min_conf:
+            pts.append((t, off))
+        t += _EDL_STEP_S
+    pairs = [(a, b) for a, b in zip(pts, pts[1:]) if b[0] - a[0] <= _EDL_STEP_S + 1]
+    if len(pairs) < 5:
+        return None
+    slopes = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in pairs]
+    med = float(np.median(slopes))
+    # Tronçons sans coupe : pas d'une minute proche de la pente médiane (±0,18 s/min).
+    runs, cur = [], []
+    for (a, b), s in zip(pairs, slopes):
+        if abs(s - med) > 0.003:
+            continue
+        if cur and cur[-1] == a:
+            cur.append(b)
+        else:
+            if len(cur) >= 3:
+                runs.append(cur)
+            cur = [a, b]
+    if len(cur) >= 3:
+        runs.append(cur)
+    if sum(len(r) for r in runs) < max(6, len(pts) // 2):
+        return None
+    num = den = 0.0
+    for r in runs:
+        ts = np.array([p[0] for p in r]); os_ = np.array([p[1] for p in r])
+        num += float(np.sum((ts - ts.mean()) * (os_ - os_.mean())))
+        den += float(np.sum((ts - ts.mean()) ** 2))
+    slope = num / den if den else 0.0
+    factor = 1.0 + slope
+    lo, hi = (0.00005, 0.01) if refine else (0.005, 0.06)
+    if not lo <= abs(factor - 1.0) <= hi:
+        return None
+    return factor
+
+
+_EDL_GAP_JUMP_S = 1.0      # saut entre paliers au-delà duquel on sonde l'intervalle
+_EDL_GAP_STEP_S = 20.0
+_EDL_GAP_DISTINCT_S = 0.5  # écart minimal avec les paliers voisins pour un palier inséré
+
+
+def _edl_fill_gaps(ref: VideoInfo, sec: VideoInfo, sec_idx: int, levels: list,
+                   tol: float) -> list:
+    """Sonde l'intervalle entre deux paliers séparés d'un grand saut.
+
+    Un palier plus court que deux mesures (une par minute) est écarté comme
+    aberration : Daria S01E02 avait 1 min 30 à −47 s entre +23 s et −53 s,
+    rendue décalée de 70 s. On sonde ici toutes les 20 s (recherche large) et on
+    insère tout palier fiable, distinct des voisins, vu par deux mesures de suite.
+    """
+    import numpy as np
+    out = [levels[0]]
+    for nxt in levels[1:]:
+        prev = out[-1]
+        if abs(nxt[2] - prev[2]) > _EDL_GAP_JUMP_S:
+            found = []
+            t = prev[1] + _EDL_GAP_STEP_S
+            while t < nxt[0]:
+                off, conf = _edl_locate(ref.path, 0, sec.path, sec_idx, t, prev[2],
+                                        _EDL_INIT_SEARCH_S, window=_EDL_GAP_STEP_S)
+                ok = (off is not None and conf >= _EDL_STRONG_CONF
+                      and abs(off - prev[2]) > _EDL_GAP_DISTINCT_S
+                      and abs(off - nxt[2]) > _EDL_GAP_DISTINCT_S)
+                found.append((t, off) if ok else None)
+                t += _EDL_GAP_STEP_S
+            group = []
+            for item in found + [None]:
+                if item is not None and (not group or abs(item[1] - group[-1][1]) <= max(tol, 0.1)):
+                    group.append(item)
+                    continue
+                if len(group) >= 2:
+                    out.append((group[0][0], group[-1][0],
+                                float(np.median([g[1] for g in group]))))
+                group = [item] if item is not None else []
+        out.append(nxt)
+    return out
+
+
+def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str,
+                       retimed: bool = False) -> Optional[list]:
     """Mesure le décalage par paliers. Retourne [(début_ref_s, décalage_s), …] ou None.
 
     décalage = temps secondaire − temps référence pour un même instant.
@@ -1885,7 +1989,8 @@ def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[li
     sec_track_lang = (sec.audio_tracks[sec_idx].get("language")
                       if sec_idx < len(sec.audio_tracks) else "") or "und"
     cross_lang = ref_track_lang.lower() == "und" or ref_track_lang.lower() != sec_track_lang.lower()
-    tol = _EDL_CROSS_LANG_OFFSET_S if cross_lang else _EDL_SAME_OFFSET_S
+    # Audio rééchantillonné (atempo) : mesures bruitées de ±0,15 s, même à langue égale.
+    tol = _EDL_CROSS_LANG_OFFSET_S if (cross_lang or retimed) else _EDL_SAME_OFFSET_S
 
     # 1. Décalage initial : recherche large en 4 points ; on retient une valeur
     #    confirmée par au moins deux d'entre eux (une seule mesure large peut
@@ -1974,6 +2079,7 @@ def _analyze_edit_sync(ref: VideoInfo, sec: VideoInfo, lang: str) -> Optional[li
             merged.append(r)
     runs = merged
     levels = [(r[0][0], r[-1][0], float(np.median([p[1] for p in r]))) for r in runs]
+    levels = _edl_fill_gaps(ref, sec, sec_idx, levels, tol)
 
     # 5. Localise chaque saut entre la dernière mesure d'un palier et la première du suivant.
     edl = [(0.0, levels[0][2])]
@@ -2487,10 +2593,42 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                             if edl is not None:
                                 sync_results.append((lang, vinfo, 0.0, [], edl, vinfo.path, 1.0))
                                 continue
+                        mismatch = None
                     except ContentMismatch as exc:
+                        mismatch = exc
+                    if speed == 1.0:
+                        # Vitesse différente que la cadence n'annonce pas (Daria S01E04 :
+                        # 3,2 %) : elle brouille les mesures, d'où l'échec ou un faux
+                        # « autre épisode ». Mesurée sur la pente du décalage, corrigée,
+                        # puis analyse refaite ; 2e passe = affinage sur l'audio corrigé.
+                        factor, src, found = 1.0, vinfo, False
+                        for attempt in range(2):
+                            est = _estimate_speed(ref, src, refine=attempt > 0)
+                            if est is None:
+                                break
+                            factor *= est
+                            _log(tr("log.ma_speed_detected", lang=lang.upper(),
+                                    factor=f"{factor:.5f}", pct=f"{(1 - factor) * 100:+.3f}"))
+                            adjusted = _speed_adjust_audio(vinfo, factor, tmp / f"speed_{lang}_{attempt}.mka")
+                            if adjusted is None:
+                                break
+                            try:
+                                edl = _analyze_edit_sync(ref, adjusted, lang, retimed=True)
+                                mismatch = None
+                            except ContentMismatch as exc:
+                                mismatch = exc
+                                break
+                            if edl is not None:
+                                sync_results.append((lang, vinfo, 0.0, [], edl, adjusted.path, factor))
+                                found = True
+                                break
+                            src = adjusted
+                        if found:
+                            continue
+                    if mismatch is not None:
                         # Fusionner donnerait l'audio d'un autre épisode : fichiers laissés intacts.
                         _log(tr("log.ma_content_mismatch", lang=lang.upper(),
-                                path_name=vinfo.path.name, conf=f"{exc.conf:.2f}"))
+                                path_name=vinfo.path.name, conf=f"{mismatch.conf:.2f}"))
                         return False
                 _log(tr("log.ma_delta_multiseg", lang=lang.upper(), delta=f"{delta:.1f}"))
                 offset, segs = _analyze_multi_segment_sync(
