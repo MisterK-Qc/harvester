@@ -1079,6 +1079,7 @@
   "log.ma_replace_missing": "  ❌ Piste de remplacement manquante — fusion annulée, fichiers inchangés",
   "log.ma_no_new_audio": "  ⏭️ ({lang}) Aucune langue nouvelle dans {path_name} — ignoré",
   "log.ma_no_secondary_left": "  ⏭️ Aucune piste audio à ajouter — fusion annulée, fichiers inchangés",
+  "log.ma_content_mismatch": "  ❌ ({lang}) « {path_name} » ne correspond pas à la référence (même langue, corrélation max {conf}) — autre épisode ? Fusion annulée, fichiers inchangés",
   "log.ma_speed_adjust": "  ⏩ ({lang}) Cadence {sec_fps} → {ref_fps} i/s : audio remis à la vitesse de la référence (×{factor})",
   "log.ma_speed_adjust_failed": "  ⚠️ ({lang}) Synchro après correction de cadence non concluante — analyse multi-segments",
   "log.ma_ref_truncated": "  ❌ Référence tronquée : l'image s'arrête à {video} pour {audio} d'audio — fichier à retélécharger, fusion annulée",
