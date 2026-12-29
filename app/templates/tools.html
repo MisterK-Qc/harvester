@@ -944,6 +944,7 @@ const _T = {
     two_files: {{ t("tools.ma_enter_two_files") | tojson }},
     folder: {{ t("tools.enter_folder_path") | tojson }},
     in_ref: {{ t("tools.ma_track_in_ref") | tojson }},
+    replace: {{ t("tools.ma_track_replace") | tojson }},
     extra: {{ t("tools.ma_track_extra") | tojson }},
     no_tracks: {{ t("tools.ma_no_audio_tracks") | tojson }},
     tracks_err: {{ t("tools.ma_tracks_error") | tojson }},
@@ -983,12 +984,31 @@ const _T = {
           const parts = ['#' + (trk.pos + 1), trk.key];
           if (trk.name) parts.push('« ' + trk.name + ' »');
           parts.push((trk.codec || '') + (trk.channels ? ' ' + trk.channels + 'ch' : ''));
-          if (trk.in_ref) parts.push('— ' + _MA.in_ref);
+          if (trk.in_ref) parts.push('— ' + _MA.in_ref + (trk.ref_formats ? ' (' + trk.ref_formats + ')' : ''));
           if (trk.extra) parts.push('— ' + _MA.extra);
           span.textContent = parts.join(' · ');
           lab.appendChild(cb);
           lab.appendChild(span);
           box.appendChild(lab);
+          if (trk.ref_ids && trk.ref_ids.length) {
+            // Langue déjà présente : remplacer la piste du principal ou garder les deux.
+            const rLab = document.createElement('label');
+            rLab.className = 'opt-card';
+            rLab.style.marginLeft = '1.75rem';
+            const rCb = document.createElement('input');
+            rCb.type = 'checkbox';
+            rCb.className = 'da-replace-track';
+            rCb.value = trk.pos;
+            rCb.checked = !!trk.suggest_replace;
+            const rSpan = document.createElement('span');
+            rSpan.textContent = i18nFmt(_MA.replace, { formats: trk.ref_formats });
+            rLab.appendChild(rCb);
+            rLab.appendChild(rSpan);
+            const sync = () => { rLab.style.display = cb.checked ? '' : 'none'; };
+            cb.addEventListener('change', sync);
+            sync();
+            box.appendChild(rLab);
+          }
         });
         daTracksLoaded = true;
       })
@@ -1206,6 +1226,10 @@ const _T = {
         prev_speed:     prevSpeedRaw  ? parseFloat(prevSpeedRaw)  : 1.0,
         sec_tracks:     daTracksLoaded
           ? Array.from(document.querySelectorAll('.da-sec-track:checked')).map(cb => parseInt(cb.value, 10))
+          : null,
+        // Ignoré par le serveur pour une piste non cochée ci-dessus.
+        replace_tracks: daTracksLoaded
+          ? Array.from(document.querySelectorAll('.da-replace-track:checked')).map(cb => parseInt(cb.value, 10))
           : null,
       };
     } else {

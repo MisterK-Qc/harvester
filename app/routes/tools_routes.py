@@ -516,6 +516,12 @@ def multi_audio_run():
     if mode == "manual" and isinstance(raw_tracks, list):
         sec_tracks = [int(x) for x in raw_tracks if str(x).lstrip("-").isdigit()]
 
+    # Parmi elles, celles qui remplacent les pistes de même langue du principal.
+    raw_replace = data.get("replace_tracks")
+    replace_tracks = None
+    if sec_tracks and isinstance(raw_replace, list):
+        replace_tracks = [int(x) for x in raw_replace if str(x).isdigit()]
+
     # Langue principale imposée en auto ; vide = meilleure résolution puis débit.
     ref_lang = str(data.get("ref_lang") or "").strip().lower()
     if ref_lang not in LANG_NAMES:
@@ -539,6 +545,7 @@ def multi_audio_run():
         hint_atempo=hint_atempo,
         mark_custom=bool(data.get("mark_custom", True)),
         sec_tracks=sec_tracks,
+        replace_tracks=replace_tracks,
     )
     return jsonify({"ok": True})
 

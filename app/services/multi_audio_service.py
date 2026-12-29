@@ -1394,6 +1394,14 @@ def _single_track_props(props: dict, sec_lang: str, path: Optional[Path] = None)
     return props
 
 
+def _audio_format_label(track: dict) -> str:
+    """« AAC 2.0 », « E-AC-3 5.1 »… pour l'affichage."""
+    channels = (track.get("properties") or {}).get("audio_channels") or 0
+    layout = {1: "1.0", 2: "2.0", 6: "5.1", 7: "6.1", 8: "7.1"}.get(
+        channels, f"{channels}ch" if channels else "")
+    return f"{track.get('codec') or '?'} {layout}".strip()
+
+
 def secondary_audio_choices(ref_path: Path, sec_path: Path, sec_lang: str = "",
                             ref_lang: str = "") -> list:
     """Pistes audio de la secondaire, avec la sélection proposée par défaut.
@@ -1401,8 +1409,16 @@ def secondary_audio_choices(ref_path: Path, sec_path: Path, sec_lang: str = "",
     Retenues : les langues absentes du principal (fr-CA et fr-FR comptent
     séparément), une piste par langue, hors commentaires et audiodescription.
     """
-    ref_keys = {_audio_lang_key(t.get("properties") or {}, ref_lang)
-                for t in _mkv_tracks(ref_path) if t.get("type") == "audio"}
+    ref_keys = set()
+    replaceable = {}  # langue → pistes du principal qu'un remplacement retirerait
+    for t in _mkv_tracks(ref_path):
+        if t.get("type") != "audio":
+            continue
+        props = t.get("properties") or {}
+        key = _audio_lang_key(props, ref_lang)
+        ref_keys.add(key)
+        if t.get("id") is not None and not _is_extra_audio(props):
+            replaceable.setdefault(key, []).append(t)
     sec_audio = [t for t in _mkv_tracks(sec_path)
                  if t.get("type") == "audio" and t.get("id") is not None]
     seen = set()
@@ -1417,6 +1433,12 @@ def secondary_audio_choices(ref_path: Path, sec_path: Path, sec_lang: str = "",
         selected = not in_ref and not extra and key not in seen
         if selected:
             seen.add(key)
+        # Remplacement possible des pistes de même langue du principal (jamais
+        # ses commentaires/audiodescriptions) ; proposé si on gagne des canaux.
+        channels = props.get("audio_channels") or 0
+        olds = [] if extra else replaceable.get(key, [])
+        old_channels = max(((o.get("properties") or {}).get("audio_channels") or 0
+                            for o in olds), default=0)
         out.append({
             "pos": pos, "id": t["id"], "key": key,
             "language": props.get("language") or "und",
@@ -1425,6 +1447,9 @@ def secondary_audio_choices(ref_path: Path, sec_path: Path, sec_lang: str = "",
             "codec": t.get("codec") or "",
             "channels": props.get("audio_channels") or 0,
             "in_ref": in_ref, "extra": extra, "selected": selected,
+            "ref_ids": [o["id"] for o in olds],
+            "ref_formats": ", ".join(_audio_format_label(o) for o in olds),
+            "suggest_replace": bool(olds) and channels > old_channels,
         })
     return out
 
@@ -1485,6 +1510,8 @@ def _mux_multi_audio(
     secondary_audios: list,  # [(fichier, lang, VideoInfo source, offset_s, [(pos fichier, pos source)…]), …]
     output_path: Path,
     extra_subs: Optional[list] = None,  # [(fichier, propriétés mkvmerge -J), ...]
+    drop_ref_ids: Optional[set] = None,  # pistes audio du principal remplacées
+    expected_added: int = 0,  # nb de pistes à ajouter, exigé si drop_ref_ids
 ) -> bool:
     """Muxe via mkvmerge — le délai est stocké dans le header MKV (pas en timestamp).
       < 0 → -ss (avance, coupe le début)
@@ -1515,9 +1542,13 @@ def _mux_multi_audio(
     # contrairement à ffmpeg -itsoffset qui manipule les timestamps — Plex
     # gère nativement le format mkvmerge.
     cmd = ["mkvmerge", "-o", str(output_path)]
-    if relabel_ref:
+    kept_audio = [t for t in ref_audio if t["id"] not in (drop_ref_ids or set())]
+    if len(kept_audio) < len(ref_audio):
+        cmd += (["--audio-tracks", _ids_arg([t["id"] for t in kept_audio])]
+                if kept_audio else ["--no-audio"])
+    if relabel_ref and ref_audio_tid not in (drop_ref_ids or set()):
         cmd += ["--language", f"{ref_audio_tid}:{ref_lang_code}"]
-    for t in ref_audio:
+    for t in kept_audio:
         props = dict(t.get("properties") or {})
         if relabel_ref and t["id"] == ref_audio_tid:
             props["language"], props["language_ietf"] = ref_lang_code, ""
@@ -1626,6 +1657,11 @@ def _mux_multi_audio(
         if trimmed and sub_args:
             # Les sous-titres gardés viennent du fichier d'origine.
             cmd += ["--no-video", "--no-audio"] + no_extras + sub_args + [str(src_path)]
+
+    if drop_ref_ids and len(added_langs) < expected_added:
+        # Ne jamais retirer une piste dont la remplaçante manque.
+        _log(tr("log.ma_replace_missing"))
+        return False
 
     # Sous-titres déjà recalés à part (synchronisation par montage).
     for sub_file, props in extra_subs or []:
@@ -2237,7 +2273,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                 force_ref: bool = False,
                 hint_offset_ms: float = 0.0,
                 hint_atempo: float = 0.0,
-                sec_tracks: Optional[list] = None) -> bool:
+                sec_tracks: Optional[list] = None,
+                replace_tracks: Optional[list] = None) -> bool:
     # Sans préférence : meilleure résolution, puis meilleur débit. Avec force_ref
     # (manuel, ou langue principale choisie en auto), la langue demandée sert de base
     # dès qu'elle est dans la paire ; sinon elle ne gagne qu'à qualité égale ou meilleure.
@@ -2282,6 +2319,9 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
 
     # Pistes audio à ajouter : toutes les langues de la secondaire absentes du
     # principal (mode auto) ou celles cochées (mode manuel, sec_tracks).
+    # Pistes du principal à retirer : celles de même langue qu'une piste cochée
+    # « remplacer » (mode manuel, replace_tracks).
+    drop_ref_ids = set()
     sec_positions = {}
     for lang, vinfo in list(sec_items.items()):
         choices = secondary_audio_choices(ref.path, vinfo.path, lang, ref_lang)
@@ -2298,6 +2338,12 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
         labels = ", ".join(c["key"] + (f" « {c['name']} »" if c["name"] else "")
                            for c in choices if c["pos"] in positions)
         _log(tr("log.ma_sec_tracks", lang=lang.upper(), tracks=labels))
+        if replace_tracks and sec_tracks is not None and len(sec_items) == 1:
+            for c in choices:
+                if (c["pos"] in positions and c["pos"] in replace_tracks
+                        and not drop_ref_ids.issuperset(c["ref_ids"])):
+                    drop_ref_ids.update(c["ref_ids"])
+                    _log(tr("log.ma_replaced", track=c["key"], formats=c["ref_formats"]))
     if not sec_items:
         _log(tr("log.ma_no_secondary_left"))
         return False
@@ -2373,6 +2419,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             _log(tr("log.ma_final_mux_seg"))
             if not _mux_multi_audio(ref_video=ref, ref_lang=ref_lang,
                                      secondary_audios=secondary_audios_final,
+                                     drop_ref_ids=drop_ref_ids,
+                                     expected_added=sum(map(len, sec_positions.values())),
                                      output_path=tmp_output):
                 _log(tr("log.ma_mux_failed"))
                 return False
@@ -2480,6 +2528,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             _log(tr("log.ma_final_mux"))
             if not _mux_multi_audio(ref_video=ref, ref_lang=ref_lang,
                                      secondary_audios=secondary_audios_final,
+                                     drop_ref_ids=drop_ref_ids,
+                                     expected_added=sum(map(len, sec_positions.values())),
                                      output_path=tmp_output,
                                      extra_subs=extra_subs):
                 _log(tr("log.ma_mux_failed"))
@@ -2540,7 +2590,8 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
              tmdb_api_key: str = "",
              hint_offset_ms: float = 0.0,
              hint_atempo: float = 0.0,
-             sec_tracks: Optional[list] = None) -> None:
+             sec_tracks: Optional[list] = None,
+             replace_tracks: Optional[list] = None) -> None:
     try:
         prod = "DRY RUN" if dry_run else "PRODUCTION"
 
@@ -2562,7 +2613,8 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
                                  prev_offset_ms=prev_offset_ms,
                                  prev_speed=prev_speed,
                                  force_ref=True,
-                                 sec_tracks=sec_tracks)
+                                 sec_tracks=sec_tracks,
+                                 replace_tracks=replace_tracks)
                 with _lock:
                     _state["processed"] += 1
                     if ok:
@@ -2669,7 +2721,8 @@ def start_multi_audio_job(directory: str = "", dry_run: bool = True,
                           hint_offset_ms: float = 0.0,
                           hint_atempo: float = 0.0,
                           mark_custom: bool = True,
-                          sec_tracks: Optional[list] = None) -> bool:
+                          sec_tracks: Optional[list] = None,
+                          replace_tracks: Optional[list] = None) -> bool:
     with _lock:
         if _state["running"]:
             return False
@@ -2695,6 +2748,7 @@ def start_multi_audio_job(directory: str = "", dry_run: bool = True,
             hint_offset_ms=hint_offset_ms,
             hint_atempo=hint_atempo,
             sec_tracks=sec_tracks,
+            replace_tracks=replace_tracks,
         ),
         daemon=True,
     ).start()
