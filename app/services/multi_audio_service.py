@@ -252,6 +252,24 @@ class MediaPair:
 # ffprobe
 # ---------------------------------------------------------------------------
 
+_MIN_IO_RATE = 2_000_000  # octets/s : débit plancher toléré (disque très sollicité)
+
+
+def _io_timeout(minimum: int, *paths) -> int:
+    """Délai maximal (s) d'une commande qui lit ces fichiers en entier.
+
+    Une limite fixe coupait des opérations saines : un film 4K de 15 Go sur un
+    disque occupé (vérification de parité, transferts) dépasse vite 10 minutes.
+    """
+    total = 0
+    for p in paths:
+        try:
+            total += Path(p).stat().st_size
+        except OSError:
+            pass
+    return max(minimum, total // _MIN_IO_RATE)
+
+
 def _run_ffprobe(filepath: Path) -> dict:
     cmd = ["ffprobe", "-v", "quiet", "-print_format", "json",
            "-show_format", "-show_streams", str(filepath)]
@@ -1174,7 +1192,8 @@ def _apply_segmented_correction(source_path: Path, segments: list,
             str(output_path),
         ])
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            result = subprocess.run(cmd, capture_output=True, text=True,
+                                    timeout=_io_timeout(600, source_path))
             if result.returncode != 0:
                 _log(f"  ❌ ({lang.upper()}) ffmpeg: {result.stderr[-300:]}")
                 return False
@@ -1199,7 +1218,8 @@ def _apply_segmented_correction(source_path: Path, segments: list,
         _log(f"  ({lang.upper()}) Segment {i+1}/{len(segments)}: "
              f"src {seg['fr_start']:.1f}→{fr_end_str} atempo={seg['atempo']:.5f}x")
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            result = subprocess.run(cmd, capture_output=True, text=True,
+                                    timeout=_io_timeout(600, source_path))
             if result.returncode != 0:
                 _log(f"  ❌ Segment {i+1} ffmpeg: {result.stderr[-300:]}")
                 return False
@@ -1229,7 +1249,7 @@ def _apply_segmented_correction(source_path: Path, segments: list,
     ]
     _log(f"  ({lang.upper()}) Concat {n} segments...")
     try:
-        result = subprocess.run(concat_cmd, capture_output=True, text=True, timeout=600)
+        result = subprocess.run(concat_cmd, capture_output=True, text=True, timeout=_io_timeout(600, *seg_files))
         if result.returncode != 0:
             _log(f"  ❌ Concat ffmpeg: {result.stderr[-300:]}")
             return False
@@ -1254,7 +1274,7 @@ def _correct_audio_speed(sec_path: Path, output_path: Path,
     cmd.extend(["-c:a", "aac", "-b:a", "192k"])
     cmd.append(str(output_path))
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=_io_timeout(600, sec_path))
         if result.returncode != 0:
             logger.warning("atempo failed: %s", result.stderr[-300:])
         return result.returncode == 0
@@ -1374,6 +1394,14 @@ def _single_track_props(props: dict, sec_lang: str, path: Optional[Path] = None)
     return props
 
 
+def _audio_format_label(track: dict) -> str:
+    """« AAC 2.0 », « E-AC-3 5.1 »… pour l'affichage."""
+    channels = (track.get("properties") or {}).get("audio_channels") or 0
+    layout = {1: "1.0", 2: "2.0", 6: "5.1", 7: "6.1", 8: "7.1"}.get(
+        channels, f"{channels}ch" if channels else "")
+    return f"{track.get('codec') or '?'} {layout}".strip()
+
+
 def secondary_audio_choices(ref_path: Path, sec_path: Path, sec_lang: str = "",
                             ref_lang: str = "") -> list:
     """Pistes audio de la secondaire, avec la sélection proposée par défaut.
@@ -1381,8 +1409,16 @@ def secondary_audio_choices(ref_path: Path, sec_path: Path, sec_lang: str = "",
     Retenues : les langues absentes du principal (fr-CA et fr-FR comptent
     séparément), une piste par langue, hors commentaires et audiodescription.
     """
-    ref_keys = {_audio_lang_key(t.get("properties") or {}, ref_lang)
-                for t in _mkv_tracks(ref_path) if t.get("type") == "audio"}
+    ref_keys = set()
+    replaceable = {}  # langue → pistes du principal qu'un remplacement retirerait
+    for t in _mkv_tracks(ref_path):
+        if t.get("type") != "audio":
+            continue
+        props = t.get("properties") or {}
+        key = _audio_lang_key(props, ref_lang)
+        ref_keys.add(key)
+        if t.get("id") is not None and not _is_extra_audio(props):
+            replaceable.setdefault(key, []).append(t)
     sec_audio = [t for t in _mkv_tracks(sec_path)
                  if t.get("type") == "audio" and t.get("id") is not None]
     seen = set()
@@ -1397,6 +1433,12 @@ def secondary_audio_choices(ref_path: Path, sec_path: Path, sec_lang: str = "",
         selected = not in_ref and not extra and key not in seen
         if selected:
             seen.add(key)
+        # Remplacement possible des pistes de même langue du principal (jamais
+        # ses commentaires/audiodescriptions) ; proposé si on gagne des canaux.
+        channels = props.get("audio_channels") or 0
+        olds = [] if extra else replaceable.get(key, [])
+        old_channels = max(((o.get("properties") or {}).get("audio_channels") or 0
+                            for o in olds), default=0)
         out.append({
             "pos": pos, "id": t["id"], "key": key,
             "language": props.get("language") or "und",
@@ -1405,6 +1447,9 @@ def secondary_audio_choices(ref_path: Path, sec_path: Path, sec_lang: str = "",
             "codec": t.get("codec") or "",
             "channels": props.get("audio_channels") or 0,
             "in_ref": in_ref, "extra": extra, "selected": selected,
+            "ref_ids": [o["id"] for o in olds],
+            "ref_formats": ", ".join(_audio_format_label(o) for o in olds),
+            "suggest_replace": bool(olds) and channels > old_channels,
         })
     return out
 
@@ -1420,7 +1465,7 @@ def _trim_audio(src: Path, track_ids, end_sec: float, dst: Path) -> bool:
            "--audio-tracks", _ids_arg(track_ids),
            "--split", f"parts:00:00:00-{_fmt_ts(end_sec)}", str(src)]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=_io_timeout(600, src))
         return res.returncode < 2 and dst.exists()
     except subprocess.TimeoutExpired:
         return False
@@ -1465,6 +1510,8 @@ def _mux_multi_audio(
     secondary_audios: list,  # [(fichier, lang, VideoInfo source, offset_s, [(pos fichier, pos source)…]), …]
     output_path: Path,
     extra_subs: Optional[list] = None,  # [(fichier, propriétés mkvmerge -J), ...]
+    drop_ref_ids: Optional[set] = None,  # pistes audio du principal remplacées
+    expected_added: int = 0,  # nb de pistes à ajouter, exigé si drop_ref_ids
 ) -> bool:
     """Muxe via mkvmerge — le délai est stocké dans le header MKV (pas en timestamp).
       < 0 → -ss (avance, coupe le début)
@@ -1495,9 +1542,13 @@ def _mux_multi_audio(
     # contrairement à ffmpeg -itsoffset qui manipule les timestamps — Plex
     # gère nativement le format mkvmerge.
     cmd = ["mkvmerge", "-o", str(output_path)]
-    if relabel_ref:
+    kept_audio = [t for t in ref_audio if t["id"] not in (drop_ref_ids or set())]
+    if len(kept_audio) < len(ref_audio):
+        cmd += (["--audio-tracks", _ids_arg([t["id"] for t in kept_audio])]
+                if kept_audio else ["--no-audio"])
+    if relabel_ref and ref_audio_tid not in (drop_ref_ids or set()):
         cmd += ["--language", f"{ref_audio_tid}:{ref_lang_code}"]
-    for t in ref_audio:
+    for t in kept_audio:
         props = dict(t.get("properties") or {})
         if relabel_ref and t["id"] == ref_audio_tid:
             props["language"], props["language_ietf"] = ref_lang_code, ""
@@ -1607,6 +1658,11 @@ def _mux_multi_audio(
             # Les sous-titres gardés viennent du fichier d'origine.
             cmd += ["--no-video", "--no-audio"] + no_extras + sub_args + [str(src_path)]
 
+    if drop_ref_ids and len(added_langs) < expected_added:
+        # Ne jamais retirer une piste dont la remplaçante manque.
+        _log(tr("log.ma_replace_missing"))
+        return False
+
     # Sous-titres déjà recalés à part (synchronisation par montage).
     for sub_file, props in extra_subs or []:
         key = _sub_key({"properties": props})
@@ -1644,7 +1700,9 @@ def _mux_multi_audio(
 
     _log(f"  mkvmerge: {' '.join(cmd)}")
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        sources = {ref_video.path, *(e[0] for e in secondary_audios)}
+        result = subprocess.run(cmd, capture_output=True, text=True,
+                                timeout=_io_timeout(600, *sources))
         # mkvmerge: 0=succès, 1=avertissements, 2=erreur
         if result.returncode == 2:
             _log(f"  ❌ mkvmerge: {result.stdout[-500:]}")
@@ -1788,7 +1846,7 @@ def _speed_adjust_audio(sec: VideoInfo, factor: float, dst: Path) -> Optional[Vi
         cmd += [f"-c:a:{i}", codec, f"-b:a:{i}", str(min(rate, 1536000))]
     cmd.append(str(dst))
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=_io_timeout(1800, sec.path))
     except subprocess.TimeoutExpired:
         return None
     if res.returncode != 0 or not dst.exists():
@@ -1960,7 +2018,7 @@ def _build_edl_audio(sec_path: Path, track_ids, edl: list, end_sec: float,
             ranges = ",+".join(f"{_fmt_ts(s)}-{_fmt_ts(e)}" for s, e, _ in parts)
             cmd = ["mkvmerge", "-q", "-o", str(out_path), *base,
                    "--split", f"parts:{ranges}", str(sec_path)]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=_io_timeout(1200, sec_path))
             return lead if res.returncode < 2 and out_path.exists() else None
 
         # Avec des manques : un fichier par morceau, assemblés avec un trou
@@ -1970,7 +2028,7 @@ def _build_edl_audio(sec_path: Path, track_ids, edl: list, end_sec: float,
             piece = tmp_dir / f"edl_part_{i}.mka"
             cmd = ["mkvmerge", "-q", "-o", str(piece), *base,
                    "--split", f"parts:{_fmt_ts(s)}-{_fmt_ts(e)}", str(sec_path)]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=_io_timeout(1200, sec_path))
             if res.returncode >= 2 or not piece.exists():
                 return None
             piece_files.append((piece, gap))
@@ -1985,7 +2043,7 @@ def _build_edl_audio(sec_path: Path, track_ids, edl: list, end_sec: float,
                 for k in range(n_tracks):
                     cmd += ["--sync", f"{k}:{int(gap * 1000)}"]
             cmd.append(str(piece))
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=_io_timeout(1200, sec_path))
         return lead if res.returncode < 2 and out_path.exists() else None
     except subprocess.TimeoutExpired:
         return None
@@ -2054,7 +2112,7 @@ def _render_edl_audio(sec: VideoInfo, positions: list, speed: float, edl: list,
         cmd += ["-filter_complex", graph, "-map", "[out]", "-c:a", enc,
                 "-b:a", str(bitrate), "-f", fmt, str(piece)]
         try:
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=_io_timeout(3600, sec.path))
         except subprocess.TimeoutExpired:
             return False
         if res.returncode != 0 or not piece.exists():
@@ -2145,27 +2203,42 @@ def _remap_text_subtitles(src: Path, dst: Path, lead: float, parts: list,
 
 
 def _edl_subtitles(sec_path: Path, edl: list, end_sec: float, tmp_dir: Path,
-                   scale: float = 1.0) -> list:
+                   scale: float = 1.0, skip_keys: Optional[set] = None) -> list:
     """Extrait les sous-titres texte de la secondaire et les recale selon le montage.
+
+    skip_keys : (langue, forcé) déjà présents dans la référence, inutiles à extraire.
+    Toutes les pistes sont extraites en une seule lecture du fichier.
 
     Retourne [(fichier, propriétés mkvmerge -J), …] prêts à muxer.
     """
     lead, parts = _edl_plan(edl, end_sec)
-    result = []
+    wanted = []
     for t in _mkv_tracks(sec_path):
-        if t.get("type") != "subtitles":
+        if t.get("type") != "subtitles" or _sub_key(t) in (skip_keys or set()):
             continue
         codec_id = ((t.get("properties") or {}).get("codec_id") or "").upper()
         ext = {"S_TEXT/ASS": ".ass", "S_TEXT/SSA": ".ass", "S_TEXT/UTF8": ".srt"}.get(codec_id)
         if not ext:
             continue  # sous-titres image (PGS/VobSub) : non recalables ici
-        raw = tmp_dir / f"edl_sub_{t['id']}{ext}"
-        fixed = tmp_dir / f"edl_sub_{t['id']}_fixed{ext}"
-        res = subprocess.run(["mkvextract", str(sec_path), "tracks", f"{t['id']}:{raw}"],
-                             capture_output=True, text=True, timeout=600)
-        if res.returncode >= 2 or not raw.exists():
-            continue
-        if _remap_text_subtitles(raw, fixed, lead, parts, scale):
+        wanted.append((t, tmp_dir / f"edl_sub_{t['id']}{ext}"))
+    if not wanted:
+        return []
+    try:
+        res = subprocess.run(["mkvextract", str(sec_path), "tracks",
+                              *(f"{t['id']}:{raw}" for t, raw in wanted)],
+                             capture_output=True, text=True,
+                             timeout=_io_timeout(600, sec_path))
+        failed = res.returncode >= 2
+    except subprocess.TimeoutExpired:
+        failed = True
+    if failed:
+        # Fichiers peut-être tronqués : la fusion continue sans ces sous-titres.
+        _log(tr("log.ma_subs_failed", path_name=sec_path.name))
+        return []
+    result = []
+    for t, raw in wanted:
+        fixed = raw.with_name(f"{raw.stem}_fixed{raw.suffix}")
+        if raw.exists() and _remap_text_subtitles(raw, fixed, lead, parts, scale):
             result.append((fixed, t.get("properties", {}) or {}))
     return result
 
@@ -2200,7 +2273,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                 force_ref: bool = False,
                 hint_offset_ms: float = 0.0,
                 hint_atempo: float = 0.0,
-                sec_tracks: Optional[list] = None) -> bool:
+                sec_tracks: Optional[list] = None,
+                replace_tracks: Optional[list] = None) -> bool:
     # Sans préférence : meilleure résolution, puis meilleur débit. Avec force_ref
     # (manuel, ou langue principale choisie en auto), la langue demandée sert de base
     # dès qu'elle est dans la paire ; sinon elle ne gagne qu'à qualité égale ou meilleure.
@@ -2245,6 +2319,9 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
 
     # Pistes audio à ajouter : toutes les langues de la secondaire absentes du
     # principal (mode auto) ou celles cochées (mode manuel, sec_tracks).
+    # Pistes du principal à retirer : celles de même langue qu'une piste cochée
+    # « remplacer » (mode manuel, replace_tracks).
+    drop_ref_ids = set()
     sec_positions = {}
     for lang, vinfo in list(sec_items.items()):
         choices = secondary_audio_choices(ref.path, vinfo.path, lang, ref_lang)
@@ -2261,6 +2338,12 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
         labels = ", ".join(c["key"] + (f" « {c['name']} »" if c["name"] else "")
                            for c in choices if c["pos"] in positions)
         _log(tr("log.ma_sec_tracks", lang=lang.upper(), tracks=labels))
+        if replace_tracks and sec_tracks is not None and len(sec_items) == 1:
+            for c in choices:
+                if (c["pos"] in positions and c["pos"] in replace_tracks
+                        and not drop_ref_ids.issuperset(c["ref_ids"])):
+                    drop_ref_ids.update(c["ref_ids"])
+                    _log(tr("log.ma_replaced", track=c["key"], formats=c["ref_formats"]))
     if not sec_items:
         _log(tr("log.ma_no_secondary_left"))
         return False
@@ -2336,6 +2419,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             _log(tr("log.ma_final_mux_seg"))
             if not _mux_multi_audio(ref_video=ref, ref_lang=ref_lang,
                                      secondary_audios=secondary_audios_final,
+                                     drop_ref_ids=drop_ref_ids,
+                                     expected_added=sum(map(len, sec_positions.values())),
                                      output_path=tmp_output):
                 _log(tr("log.ma_mux_failed"))
                 return False
@@ -2393,10 +2478,16 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             secondary_audios_final = []
             extra_subs = []
             ref_end = _stream_durations(ref.path)[0] or ref.duration
+            ref_sub_keys = {_sub_key(t) for t in _mkv_tracks(ref.path)
+                            if t.get("type") == "subtitles"}
             for lang, vinfo, offset, segs, edl, audio_src, speed in sync_results:
                 positions = sec_positions[lang]
                 same_order = [(p, p) for p in positions]
-                if edl and (abs(speed - 1.0) > 1e-6 or _edl_has_gaps(edl, ref_end + 5.0)):
+                if edl and speed == 1.0 and len(edl) == 1 and abs(edl[0][1]) < 0.005:
+                    # Déjà synchrone : la source va directement au mux final, sans
+                    # assemblage ni extraction (deux lectures complètes en moins).
+                    secondary_audios_final.append((vinfo.path, lang, vinfo, 0.0, same_order))
+                elif edl and (abs(speed - 1.0) > 1e-6 or _edl_has_gaps(edl, ref_end + 5.0)):
                     # Vitesse corrigée, retard initial ou manques : piste réencodée,
                     # continue dès 0 s (silence encodé là où la source n'a rien).
                     rendered = tmp / f"render_{lang}.mka"
@@ -2407,7 +2498,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                         return False
                     secondary_audios_final.append((rendered, lang, vinfo, 0.0,
                                                    list(enumerate(positions))))
-                    extra_subs += _edl_subtitles(vinfo.path, edl, ref_end + 5.0, tmp, scale=speed)
+                    extra_subs += _edl_subtitles(vinfo.path, edl, ref_end + 5.0, tmp,
+                                                 scale=speed, skip_keys=ref_sub_keys)
                 elif edl:
                     # Coupes seules : assemblage sans perte (mkvmerge).
                     src_ids = [t["id"] for t in _mkv_tracks(audio_src) if t.get("type") == "audio"]
@@ -2421,7 +2513,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
                     # Le fichier assemblé ne contient que les pistes choisies, renumérotées.
                     secondary_audios_final.append((assembled, lang, vinfo, lead,
                                                    list(enumerate(positions))))
-                    extra_subs += _edl_subtitles(vinfo.path, edl, ref_end + 5.0, tmp, scale=speed)
+                    extra_subs += _edl_subtitles(vinfo.path, edl, ref_end + 5.0, tmp,
+                                                 scale=speed, skip_keys=ref_sub_keys)
                 elif segs:
                     corrected = tmp / f"auto_{lang}.mka"
                     if not _apply_segmented_correction(vinfo.path, segs, corrected, tmp, lang):
@@ -2435,6 +2528,8 @@ def _merge_pair(pair: MediaPair, output_dir: Path, originals_dir: Path,
             _log(tr("log.ma_final_mux"))
             if not _mux_multi_audio(ref_video=ref, ref_lang=ref_lang,
                                      secondary_audios=secondary_audios_final,
+                                     drop_ref_ids=drop_ref_ids,
+                                     expected_added=sum(map(len, sec_positions.values())),
                                      output_path=tmp_output,
                                      extra_subs=extra_subs):
                 _log(tr("log.ma_mux_failed"))
@@ -2495,7 +2590,8 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
              tmdb_api_key: str = "",
              hint_offset_ms: float = 0.0,
              hint_atempo: float = 0.0,
-             sec_tracks: Optional[list] = None) -> None:
+             sec_tracks: Optional[list] = None,
+             replace_tracks: Optional[list] = None) -> None:
     try:
         prod = "DRY RUN" if dry_run else "PRODUCTION"
 
@@ -2517,7 +2613,8 @@ def _run_job(directory: str, dry_run: bool, recursive: bool,
                                  prev_offset_ms=prev_offset_ms,
                                  prev_speed=prev_speed,
                                  force_ref=True,
-                                 sec_tracks=sec_tracks)
+                                 sec_tracks=sec_tracks,
+                                 replace_tracks=replace_tracks)
                 with _lock:
                     _state["processed"] += 1
                     if ok:
@@ -2624,7 +2721,8 @@ def start_multi_audio_job(directory: str = "", dry_run: bool = True,
                           hint_offset_ms: float = 0.0,
                           hint_atempo: float = 0.0,
                           mark_custom: bool = True,
-                          sec_tracks: Optional[list] = None) -> bool:
+                          sec_tracks: Optional[list] = None,
+                          replace_tracks: Optional[list] = None) -> bool:
     with _lock:
         if _state["running"]:
             return False
@@ -2650,6 +2748,7 @@ def start_multi_audio_job(directory: str = "", dry_run: bool = True,
             hint_offset_ms=hint_offset_ms,
             hint_atempo=hint_atempo,
             sec_tracks=sec_tracks,
+            replace_tracks=replace_tracks,
         ),
         daemon=True,
     ).start()

@@ -359,6 +359,11 @@
             <input type="checkbox" class="missing-ep-filter"> {{ t("mydashboard.missing_episodes_only") }}
           </label>
           {% endif %}
+          {# Cache antérieur à la fonctionnalité : étiquettes inconnues → case désactivée jusqu'au rafraîchissement #}
+          {% set has_labels = stream_data["items"][0].service_labels is defined %}
+          <label title="{{ t('mydashboard.hide_tagged_hint') if has_labels else t('mydashboard.hide_tagged_refresh') }}" style="display:flex;align-items:center;gap:.4rem;font-size:.85rem;cursor:pointer;white-space:nowrap;{% if not has_labels %}opacity:.5;{% endif %}">
+            <input type="checkbox" class="hide-tagged-filter"{% if not has_labels %} disabled{% endif %}> {{ t("mydashboard.hide_tagged") }}
+          </label>
         </div>
         <div class="table-scroll">
           <table class="sticky-table">
@@ -376,7 +381,7 @@
             </thead>
             <tbody>
               {% for item in stream_data["items"] %}
-                <tr>
+                <tr{% if item.service_labels %} data-tagged="1"{% endif %}>
                   <td>{{ item.title | underscore_to_dash }}</td>
                   <td>{{ item.year }}</td>
                   {% if stream_data["items"][0].type == "Série" %}
@@ -475,6 +480,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const input = box.querySelector('input[type="search"]');
     const serviceSelect = box.querySelector('.service-filter');
     const missingCb = box.querySelector('.missing-ep-filter');
+    const taggedCb = box.querySelector('.hide-tagged-filter');
     const wrapper = box.nextElementSibling;
     const table = wrapper ? wrapper.querySelector('table') : null;
     const tbody = table ? table.querySelector('tbody') : null;
@@ -485,6 +491,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const textFilter = (input?.value || "").toLowerCase();
       const serviceFilter = serviceSelect?.value || "";
       const missingOnly = missingCb?.checked || false;
+      const hideTagged = taggedCb?.checked || false;
       const headers = [...thead.querySelectorAll("th")];
       const rows = tbody.querySelectorAll("tr");
       let episodesColIndex = -1;
@@ -508,7 +515,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (missingOnly && episodesColIndex !== -1) {
           matchMissing = !!(cells[episodesColIndex]?.querySelector('.episodes-missing'));
         }
-        row.style.display = (matchTitle && matchService && matchMissing) ? "" : "none";
+        row.style.display = (matchTitle && matchService && matchMissing && !(hideTagged && row.dataset.tagged)) ? "" : "none";
       });
       if (wrapper) wrapper.scrollLeft = 0;
 
@@ -517,7 +524,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const libId = box.dataset.libId;
         const total = parseInt(box.dataset.total || '0');
         const visible = [...rows].filter(r => r.style.display !== 'none').length;
-        const isActive = textFilter !== '' || serviceFilter !== '' || missingOnly;
+        const isActive = textFilter !== '' || serviceFilter !== '' || missingOnly || hideTagged;
         const fi = document.getElementById(`my-fi-${libId}`);
         if (fi) fi.textContent = isActive ? i18nFmt(I18N.results_count, { visible, total }) : '';
         const tcSpan = document.getElementById(`my-tc-${libId}`);
@@ -528,6 +535,17 @@ document.addEventListener("DOMContentLoaded", function () {
     if (input) input.addEventListener("input", applyFilter);
     if (serviceSelect) serviceSelect.addEventListener("change", applyFilter);
     if (missingCb) missingCb.addEventListener("change", applyFilter);
+    if (taggedCb) {
+      // Choix propre à chaque bibliothèque, conservé d'une visite à l'autre
+      const storageKey = `mydashboard_hide_tagged_${box.dataset.libId}`;
+      taggedCb.addEventListener("change", () => {
+        try { localStorage.setItem(storageKey, taggedCb.checked ? "1" : "0"); } catch (e) { /* stockage indisponible */ }
+        applyFilter();
+      });
+      let saved = null;
+      try { saved = localStorage.getItem(storageKey); } catch (e) { /* stockage indisponible */ }
+      if (!taggedCb.disabled && saved === "1") { taggedCb.checked = true; applyFilter(); }
+    }
   });
 
   document.querySelectorAll('.collapsible-header').forEach(header => {

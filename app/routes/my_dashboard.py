@@ -251,7 +251,8 @@ def my_dashboard():
                             "tv" if section.type == "show" else "movie"
                         )
 
-                    for label in media_labels & _KNOWN_SERVICE_LABELS:
+                    service_labels = sorted(media_labels & _KNOWN_SERVICE_LABELS)
+                    for label in service_labels:
                         service_counter[label] += 1
 
                     plex_episode_count = None
@@ -308,6 +309,7 @@ def my_dashboard():
                         "codec": codec,
                         "bitrate": bitrate,
                         "resolution": resolution,
+                        "service_labels": service_labels,
                         "plex_episodes": plex_episode_count if section.type == "show" else None,
                         "tmdb_total_episodes": tmdb_total_episodes if section.type == "show" else None,
                         "tmdb_id": tmdb_id if section.type == "show" else None,
