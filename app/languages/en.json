@@ -1080,6 +1080,7 @@
   "log.ma_no_new_audio": "  ⏭️ ({lang}) No new language in {path_name} — skipped",
   "log.ma_no_secondary_left": "  ⏭️ No audio track to add — merge cancelled, files unchanged",
   "log.ma_content_mismatch": "  ❌ ({lang}) \"{path_name}\" does not match the reference (same language, max correlation {conf}) — different episode? Merge cancelled, files unchanged",
+  "log.ma_speed_detected": "  ⏱️ ({lang}) Different audio speed detected: factor {factor} ({pct} %) — audio adjusted, analysis rerun",
   "log.ma_speed_adjust": "  ⏩ ({lang}) Frame rate {sec_fps} → {ref_fps} fps: audio brought to the reference speed (×{factor})",
   "log.ma_speed_adjust_failed": "  ⚠️ ({lang}) Sync after frame-rate correction inconclusive — falling back to multi-segment analysis",
   "log.ma_ref_truncated": "  ❌ Truncated reference: video stops at {video} for {audio} of audio — re-download the file, merge cancelled",
