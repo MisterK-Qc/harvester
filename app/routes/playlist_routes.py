@@ -1,3 +1,6 @@
+import threading
+import time
+
 from flask import Blueprint, render_template, request, session, redirect, url_for, jsonify, current_app
 
 from ..services.config_service import load_config
@@ -6,13 +9,17 @@ from ..services.playlist_service import (
     _get_local_server, _build_guid_index, _guid_lookup,
     _find_by_title, _find_episode, _find_season,
     match_trakt_items, create_or_update_playlist,
+    rename_plex_playlist, delete_plex_playlist,
 )
 from ..services.playlist_store_service import (
     list_playlists, upsert_playlist, get_playlist, delete_playlist,
+    rename_playlist_by_name, delete_playlist_by_name,
 )
 from ..services.playlist_defaults_service import (
     list_default_playlists, load_default_playlist,
 )
+from ..services.plex_token_service import get_plex_token
+from ..i18n import tr
 
 playlist_bp = Blueprint("playlist", __name__, url_prefix="/playlists")
 
@@ -39,20 +46,20 @@ def playlists_page():
 def preview_playlist():
     """Fetch Trakt list + match against Plex — sans créer la playlist."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
-    plex_token = session.get("plex_token")
+    plex_token = get_plex_token()
     if not plex_token:
-        return jsonify({"ok": False, "error": "Token Plex manquant"}), 401
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
 
     data      = request.get_json(silent=True) or {}
     trakt_url = (data.get("trakt_url") or "").strip()
     client_id = _resolve_client_id(data)
 
     if not client_id:
-        return jsonify({"ok": False, "error": "Trakt Client ID manquant — configure-le dans Config"}), 400
+        return jsonify({"ok": False, "error": tr("msg.trakt_id_missing")}), 400
     if not trakt_url:
-        return jsonify({"ok": False, "error": "URL Trakt manquante"}), 400
+        return jsonify({"ok": False, "error": tr("msg.trakt_url_missing")}), 400
 
     try:
         list_name, trakt_items = fetch_trakt_list(client_id, trakt_url)
@@ -60,13 +67,13 @@ def preview_playlist():
         return jsonify({"ok": False, "error": str(exc)}), 400
     except Exception as exc:
         current_app.logger.exception("[PLAYLIST] Erreur fetch Trakt")
-        return jsonify({"ok": False, "error": f"Erreur Trakt : {exc}"}), 500
+        return jsonify({"ok": False, "error": tr("msg.trakt_error", error=exc)}), 500
 
     try:
         result = _build_preview_response(plex_token, list_name, trakt_items)
     except Exception as exc:
         current_app.logger.exception("[PLAYLIST] Erreur matching Plex")
-        return jsonify({"ok": False, "error": f"Erreur Plex : {exc}"}), 500
+        return jsonify({"ok": False, "error": tr("msg.plex_error", error=exc)}), 500
 
     return jsonify({"ok": True, **result})
 
@@ -163,7 +170,7 @@ def _build_preview_response(plex_token: str, list_name: str, items: list) -> dic
 def defaults_list():
     """Liste les playlists d'univers maison disponibles (app/playlist_defaults/)."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
     return jsonify({"ok": True, "playlists": list_default_playlists()})
 
 
@@ -171,11 +178,11 @@ def defaults_list():
 def defaults_preview(slug):
     """Charge une playlist d'univers maison + matche contre Plex — sans créer la playlist."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
-    plex_token = session.get("plex_token")
+    plex_token = get_plex_token()
     if not plex_token:
-        return jsonify({"ok": False, "error": "Token Plex manquant"}), 401
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
 
     try:
         list_name, items = load_default_playlist(slug)
@@ -186,7 +193,7 @@ def defaults_preview(slug):
         result = _build_preview_response(plex_token, list_name, items)
     except Exception as exc:
         current_app.logger.exception("[PLAYLIST DEFAULTS] Erreur matching Plex")
-        return jsonify({"ok": False, "error": f"Erreur Plex : {exc}"}), 500
+        return jsonify({"ok": False, "error": tr("msg.plex_error", error=exc)}), 500
 
     return jsonify({"ok": True, "source": f"default:{slug}", **result})
 
@@ -195,20 +202,20 @@ def defaults_preview(slug):
 def push_playlist():
     """Crée (ou recrée) une playlist Plex à partir d'une liste de rating keys."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
-    plex_token = session.get("plex_token")
+    plex_token = get_plex_token()
     if not plex_token:
-        return jsonify({"ok": False, "error": "Token Plex manquant"}), 401
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
 
     data          = request.get_json(silent=True) or {}
     playlist_name = (data.get("playlist_name") or "").strip()
     plex_keys     = data.get("plex_keys") or []
 
     if not playlist_name:
-        return jsonify({"ok": False, "error": "Nom de playlist manquant"}), 400
+        return jsonify({"ok": False, "error": tr("msg.playlist_name_missing")}), 400
     if not plex_keys:
-        return jsonify({"ok": False, "error": "Aucun item à ajouter"}), 400
+        return jsonify({"ok": False, "error": tr("msg.no_item_to_add")}), 400
 
     try:
         plex  = _get_local_server(plex_token)
@@ -223,7 +230,7 @@ def push_playlist():
         create_or_update_playlist(plex, playlist_name, items)
     except Exception as exc:
         current_app.logger.exception("[PLAYLIST] Erreur push Plex")
-        return jsonify({"ok": False, "error": f"Erreur Plex : {exc}"}), 500
+        return jsonify({"ok": False, "error": tr("msg.plex_error", error=exc)}), 500
 
     return jsonify({"ok": True, "playlist_name": playlist_name, "count": len(items)})
 
@@ -232,8 +239,10 @@ def push_playlist():
 def plex_episodes(plex_key):
     """Retourne les épisodes d'une série Plex."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
-    plex_token = session.get("plex_token")
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    plex_token = get_plex_token()
+    if not plex_token:
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
     try:
         plex = _get_local_server(plex_token)
         show = plex.fetchItem(plex_key)
@@ -259,8 +268,10 @@ def plex_episodes(plex_key):
 def plex_search():
     """Recherche dans le Plex local (pour ajout manuel)."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
-    plex_token = session.get("plex_token")
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    plex_token = get_plex_token()
+    if not plex_token:
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
     q       = (request.args.get("q") or "").strip()
     libtype = (request.args.get("type") or "").strip()
     if not q:
@@ -294,7 +305,7 @@ def plex_search():
 def saved_playlists():
     """Liste les playlists sauvegardées (résumés)."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
     return jsonify({"ok": True, "playlists": list_playlists()})
 
 
@@ -302,7 +313,7 @@ def saved_playlists():
 def save_playlist():
     """Sauvegarde (ou met à jour) une définition de playlist."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
     data   = request.get_json(silent=True) or {}
     name   = (data.get("name") or "").strip()
@@ -310,7 +321,7 @@ def save_playlist():
     source = (data.get("source") or "").strip()
 
     if not name:
-        return jsonify({"ok": False, "error": "Nom de playlist manquant"}), 400
+        return jsonify({"ok": False, "error": tr("msg.playlist_name_missing")}), 400
 
     try:
         pid = upsert_playlist(name, data.get("trakt_url", ""), items, source=source)
@@ -324,96 +335,151 @@ def save_playlist():
 @playlist_bp.route("/load/<pid>", methods=["GET"])
 def load_playlist(pid):
     """
-    Charge une playlist sauvegardée et re-vérifie la disponibilité Plex
-    des items marqués comme non disponibles (placeholders).
+    Charge une playlist sauvegardée telle quelle (aucun appel Plex), pour que
+    l'affichage soit immédiat. La re-vérification des placeholders se fait
+    ensuite via POST /playlists/recheck/<pid>.
     """
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
     playlist = get_playlist(pid)
     if not playlist:
-        return jsonify({"ok": False, "error": "Playlist introuvable"}), 404
+        return jsonify({"ok": False, "error": tr("msg.playlist_not_found")}), 404
 
-    plex_token = session.get("plex_token")
     items = [dict(it) for it in playlist.get("items", [])]
-    newly_available = 0
+    return jsonify({
+        "ok":        True,
+        "id":        pid,
+        "name":      playlist["name"],
+        "trakt_url": playlist.get("trakt_url", ""),
+        "source":    playlist.get("source", ""),
+        "items":     items,
+        "pending":   sum(1 for it in items if not it.get("plex_key")),
+    })
 
-    placeholders = [it for it in items if not it.get("plex_key")]
-    if placeholders and plex_token:
+
+# Playlists dont une re-vérification est en cours (évite les doublons si
+# l'utilisateur clique plusieurs fois sur « Charger »).
+_recheck_in_progress: set = set()
+_recheck_lock = threading.Lock()
+
+
+def _push_playlist_background(app, plex, name: str, items: list, newly: int) -> None:
+    """Recrée la playlist Plex (et son partage) hors de la requête HTTP."""
+    with app.app_context():
         try:
-            plex        = _get_local_server(plex_token)
-            # Ne scanner que les sections pertinentes pour les placeholders
-            ph_types    = {it.get("type", "movie") for it in placeholders}
-            sec_types   = set()
-            if ph_types & {"movie"}:
-                sec_types.add("movie")
-            if ph_types & {"show", "episode", "season"}:
-                sec_types.add("show")
-            guid_index  = _build_guid_index(plex, sec_types or None)
-
+            plex_items = []
             for it in items:
-                if it.get("plex_key"):
+                if not (it.get("plex_key") and it.get("available") and it.get("checked", True)):
                     continue
-                media_type = it.get("type", "movie")
-                plex_item  = None
-
-                if media_type == "episode":
-                    plex_item = _find_episode(plex, it, guid_index)
-                elif media_type == "season":
-                    plex_item = _find_season(plex, it, guid_index)
-                else:
-                    plex_item = _guid_lookup(
-                        guid_index,
-                        tmdb_id=it.get("tmdb_id"),
-                        imdb_id=it.get("imdb_id"),
-                        tvdb_id=it.get("tvdb_id"),
-                    )
-                    if not plex_item:
-                        plex_item = _find_by_title(
-                            plex,
-                            title=it.get("title", ""),
-                            year=it.get("year"),
-                            media_type=media_type,
-                        )
-
-                if plex_item:
-                    it["plex_key"]   = str(plex_item.ratingKey)
-                    it["plex_title"] = plex_item.title
-                    it["available"]  = True
-                    newly_available += 1
-
+                obj = plex.fetchItem(int(it["plex_key"]))
+                plex_items.extend(obj.episodes() if obj.type == "season" else [obj])
+            if plex_items:
+                create_or_update_playlist(plex, name, plex_items)
+                app.logger.info(
+                    "[PLAYLIST] Auto-push '%s' : %d nouveaux, %d total",
+                    name, newly, len(plex_items),
+                )
         except Exception:
-            current_app.logger.exception("[PLAYLIST] Erreur re-check load")
+            app.logger.exception("[PLAYLIST] Erreur auto-push '%s'", name)
+
+
+@playlist_bp.route("/recheck/<pid>", methods=["POST"])
+def recheck_playlist(pid):
+    """
+    Re-vérifie la disponibilité Plex des items non disponibles (placeholders)
+    d'une playlist sauvegardée. Si de nouveaux items sont trouvés, la playlist
+    est sauvegardée et le push vers Plex est lancé en arrière-plan.
+    """
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+
+    playlist = get_playlist(pid)
+    if not playlist:
+        return jsonify({"ok": False, "error": tr("msg.playlist_not_found")}), 404
+
+    plex_token = get_plex_token()
+    items = [dict(it) for it in playlist.get("items", [])]
+    placeholders = [it for it in items if not it.get("plex_key")]
+    if not placeholders or not plex_token:
+        return jsonify({"ok": True, "id": pid, "items": items,
+                        "newly_available": 0, "auto_pushed": False})
+
+    with _recheck_lock:
+        if pid in _recheck_in_progress:
+            return jsonify({"ok": True, "id": pid, "busy": True, "items": items,
+                            "newly_available": 0, "auto_pushed": False})
+        _recheck_in_progress.add(pid)
+
+    newly_available = 0
+    plex = None
+    t0 = time.monotonic()
+    try:
+        plex = _get_local_server(plex_token)
+        # Ne scanner que les sections pertinentes pour les placeholders
+        ph_types  = {it.get("type", "movie") for it in placeholders}
+        sec_types = set()
+        if ph_types & {"movie"}:
+            sec_types.add("movie")
+        if ph_types & {"show", "episode", "season"}:
+            sec_types.add("show")
+        guid_index = _build_guid_index(plex, sec_types or None)
+
+        for it in items:
+            if it.get("plex_key"):
+                continue
+            media_type = it.get("type", "movie")
+            if media_type == "episode":
+                plex_item = _find_episode(plex, it, guid_index)
+            elif media_type == "season":
+                plex_item = _find_season(plex, it, guid_index)
+            else:
+                plex_item = _guid_lookup(
+                    guid_index,
+                    tmdb_id=it.get("tmdb_id"),
+                    imdb_id=it.get("imdb_id"),
+                    tvdb_id=it.get("tvdb_id"),
+                )
+                if not plex_item:
+                    plex_item = _find_by_title(
+                        plex,
+                        title=it.get("title", ""),
+                        year=it.get("year"),
+                        media_type=media_type,
+                    )
+
+            if plex_item:
+                it["plex_key"]   = str(plex_item.ratingKey)
+                it["plex_title"] = plex_item.title
+                it["available"]  = True
+                newly_available += 1
+    except Exception:
+        current_app.logger.exception("[PLAYLIST] Erreur re-check '%s'", playlist["name"])
+    finally:
+        with _recheck_lock:
+            _recheck_in_progress.discard(pid)
+
+    current_app.logger.info(
+        "[PLAYLIST] Re-check '%s' : %d/%d placeholder(s) résolu(s) en %.1fs",
+        playlist["name"], newly_available, len(placeholders), time.monotonic() - t0,
+    )
 
     auto_pushed = False
     if newly_available:
-        upsert_playlist(playlist["name"], playlist.get("trakt_url", ""), items)
-        # Push automatique vers Plex quand de nouveaux items deviennent disponibles
-        try:
-            plex_keys  = [
-                it["plex_key"] for it in items
-                if it.get("plex_key") and it.get("available") and it.get("checked", True)
-            ]
-            plex_items = []
-            for k in plex_keys:
-                obj = plex.fetchItem(int(k))
-                plex_items.extend(obj.episodes() if obj.type == "season" else [obj])
-            if plex_items:
-                create_or_update_playlist(plex, playlist["name"], plex_items)
-                auto_pushed = True
-                current_app.logger.info(
-                    "[PLAYLIST] Auto-push '%s' : %d nouveaux, %d total",
-                    playlist["name"], newly_available, len(plex_items),
-                )
-        except Exception:
-            current_app.logger.exception("[PLAYLIST] Erreur auto-push load")
+        upsert_playlist(playlist["name"], playlist.get("trakt_url", ""), items,
+                        source=playlist.get("source", ""))
+        threading.Thread(
+            target=_push_playlist_background,
+            args=(current_app._get_current_object(), plex, playlist["name"],
+                  items, newly_available),
+            daemon=True,
+            name=f"playlist-push-{pid}",
+        ).start()
+        auto_pushed = True
 
     return jsonify({
         "ok":              True,
         "id":              pid,
-        "name":            playlist["name"],
-        "trakt_url":       playlist.get("trakt_url", ""),
-        "source":          playlist.get("source", ""),
         "items":           items,
         "newly_available": newly_available,
         "auto_pushed":     auto_pushed,
@@ -424,8 +490,10 @@ def load_playlist(pid):
 def list_plex_playlists():
     """Liste toutes les playlists existantes sur le serveur Plex local."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
-    plex_token = session.get("plex_token")
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    plex_token = get_plex_token()
+    if not plex_token:
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
     try:
         plex = _get_local_server(plex_token)
         playlists = plex.playlists()
@@ -449,8 +517,10 @@ def list_plex_playlists():
 def plex_playlist_items_by_key(playlist_key):
     """Charge les items d'une playlist Plex existante."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
-    plex_token = session.get("plex_token")
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    plex_token = get_plex_token()
+    if not plex_token:
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
     try:
         plex     = _get_local_server(plex_token)
         playlist = plex.fetchItem(playlist_key)
@@ -484,11 +554,47 @@ def plex_playlist_items_by_key(playlist_key):
         return jsonify({"ok": False, "error": str(exc)}), 500
 
 
+@playlist_bp.route("/plex-playlists/<int:playlist_key>/rename", methods=["POST"])
+def rename_plex_playlist_route(playlist_key):
+    """Renomme une playlist dans Plex, chez les usagers partagés et dans le store Harvester."""
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    new_name = ((request.get_json(silent=True) or {}).get("name") or "").strip()
+    if not new_name:
+        return jsonify({"ok": False, "error": tr("msg.playlist_name_missing")}), 400
+    try:
+        plex     = _get_local_server(get_plex_token())
+        old_name = rename_plex_playlist(plex, playlist_key, new_name)
+        saved    = rename_playlist_by_name(old_name, new_name) if old_name != new_name else False
+        return jsonify({"ok": True, "name": new_name, "saved_renamed": saved})
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 409
+    except Exception as exc:
+        current_app.logger.exception("[PLAYLIST] Erreur renommage playlist Plex")
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@playlist_bp.route("/plex-playlists/<int:playlist_key>", methods=["DELETE"])
+def delete_plex_playlist_route(playlist_key):
+    """Supprime une playlist dans Plex, chez les usagers partagés et dans le store
+    Harvester (sinon le sync automatique la recréerait au prochain passage)."""
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    try:
+        plex  = _get_local_server(get_plex_token())
+        name  = delete_plex_playlist(plex, playlist_key)
+        saved = delete_playlist_by_name(name)
+        return jsonify({"ok": True, "name": name, "saved_deleted": saved})
+    except Exception as exc:
+        current_app.logger.exception("[PLAYLIST] Erreur suppression playlist Plex")
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
 @playlist_bp.route("/tmdb-search")
 def tmdb_search():
     """Recherche TMDB multi (films + séries) pour ajouter des réservés."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
 
     q = (request.args.get("q") or "").strip()
     if not q:
@@ -496,7 +602,7 @@ def tmdb_search():
 
     api_key = load_config().get("TMDB_API_KEY", "").strip()
     if not api_key:
-        return jsonify({"ok": False, "error": "TMDB API key not configured"}), 400
+        return jsonify({"ok": False, "error": tr("msg.tmdb_key_missing")}), 400
 
     import requests as _req
     try:
@@ -532,10 +638,10 @@ def tmdb_search():
 def sync_now():
     """Déclenche manuellement la sync des placeholders (même logique que le scheduler)."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
-    plex_token = session.get("plex_token")
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+    plex_token = get_plex_token()
     if not plex_token:
-        return jsonify({"ok": False, "error": "Token Plex manquant"}), 401
+        return jsonify({"ok": False, "error": tr("msg.plex_token_missing")}), 401
     try:
         from ..services.playlist_scheduler import _run_sync
         _run_sync(plex_token)
@@ -549,7 +655,7 @@ def sync_now():
 def delete_saved_playlist(pid):
     """Supprime une playlist sauvegardée."""
     if not session.get("logged_in"):
-        return jsonify({"ok": False, "error": "Non connecté"}), 401
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
     try:
         delete_playlist(pid)
     except Exception as exc:

@@ -115,6 +115,33 @@ def get_playlist(pid: str) -> dict | None:
     return next((p for p in store["playlists"] if p["id"] == pid), None)
 
 
+def rename_playlist_by_name(old_name: str, new_name: str) -> bool:
+    """Renomme la playlist sauvegardée qui porte `old_name` (si elle existe).
+    Indispensable quand la playlist est renommée dans Plex : sinon le sync
+    automatique (qui pousse par nom) recréerait l'ancienne."""
+    store = _load_store()
+    existing = next((p for p in store["playlists"] if p["name"] == old_name), None)
+    if not existing:
+        return False
+    existing["name"]       = new_name
+    existing["updated_at"] = datetime.now().isoformat()
+    _save_store(store)
+    logger.info("[STORE] Playlist '%s' renommée en '%s'", old_name, new_name)
+    return True
+
+
+def delete_playlist_by_name(name: str) -> bool:
+    """Supprime la playlist sauvegardée qui porte `name` (si elle existe)."""
+    store = _load_store()
+    before = len(store["playlists"])
+    store["playlists"] = [p for p in store["playlists"] if p["name"] != name]
+    if len(store["playlists"]) == before:
+        return False
+    _save_store(store)
+    logger.info("[STORE] Playlist '%s' supprimée (suppression Plex)", name)
+    return True
+
+
 def delete_playlist(pid: str) -> None:
     store = _load_store()
     before = len(store["playlists"])

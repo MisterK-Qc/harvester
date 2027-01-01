@@ -1,3 +1,4 @@
+from html import escape as _html_escape
 import base64
 import logging
 import os
@@ -8,7 +9,7 @@ from logging.handlers import TimedRotatingFileHandler
 from flask import Flask, render_template, session
 
 from .filters import register_filters
-from .i18n import translate
+from .i18n import translate, set_language, tr
 from .services.config_service import load_config
 from .services.ftp_download_service import start_ftp_queue_worker
 from .routes.ftp_routes import ftp_bp
@@ -42,9 +43,19 @@ def create_app():
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
+    # Les cookies ne sont pas isolés par port, seulement par domaine — plusieurs
+    # instances sur le même host (ex: prod + beta + alpha sur des ports distincts)
+    # partageraient sinon le même cookie "session" et s'écraseraient entre elles.
+    # HOST_CONTAINERNAME est fourni automatiquement par Unraid sur chaque conteneur.
+    _container_name = os.environ.get("HOST_CONTAINERNAME", "").strip()
+    if _container_name:
+        _safe_name = re.sub(r"[^a-zA-Z0-9_]", "_", _container_name)
+        app.config["SESSION_COOKIE_NAME"] = f"session_{_safe_name}"
+
     # Charger la config une seule fois
     app.config.update(load_config())
     app.config.setdefault("LANGUAGE", "fr")
+    set_language(app.config["LANGUAGE"])
     app.config.setdefault("LOG_LEVEL", "INFO")
     app.config.setdefault("LOG_RETENTION_DAYS", 7)
 
@@ -110,7 +121,7 @@ def create_app():
             lang = app.config.get("LANGUAGE", "fr")
             return translate(lang, key, **kwargs)
 
-        return {"t": t}
+        return {"t": t, "current_lang": app.config.get("LANGUAGE", "fr")}
 
     # ------------------------------------------------------------------
     # Build info (injecté au build Docker — voir Dockerfile / docker-publish.yml)
@@ -182,7 +193,7 @@ def create_app():
             "divx": "divx",
         }
         class_suffix = mapping.get(lower, "unknown")
-        return f'<span class="badge codec badge-{class_suffix}">{str(codec).upper()}</span>'
+        return f'<span class="badge codec badge-{class_suffix}">{_html_escape(str(codec).upper())}</span>'
 
     def get_bitrate_badge(bitrate):
         if not bitrate or not isinstance(bitrate, (int, float)) or bitrate == 0:
@@ -199,6 +210,37 @@ def create_app():
     app.jinja_env.globals.update(getResolutionBadge=get_resolution_badge)
     app.jinja_env.globals.update(getCodecBadge=get_codec_badge)
     app.jinja_env.globals.update(getBitrateBadge=get_bitrate_badge)
+
+    # ------------------------------------------------------------------
+    # Authentification globale : toute route exige une session admin valide,
+    # sauf le login/logout et les fichiers statiques. Une session sans
+    # auth_admin_id (créée avant ce contrôle) ou d'un autre compte est purgée.
+    # ------------------------------------------------------------------
+    _PUBLIC_ENDPOINTS = {"auth.login", "auth.logout", "static"}
+
+    @app.before_request
+    def _require_admin_session():
+        from flask import jsonify, redirect, request, url_for
+
+        endpoint = request.endpoint
+        if endpoint is None or endpoint in _PUBLIC_ENDPOINTS:
+            return None  # 404 géré par l'errorhandler ; routes publiques
+
+        admin_id = str(app.config.get("PLEX_ADMIN_ACCOUNT_ID") or "")
+        if (
+            session.get("logged_in")
+            and admin_id
+            and session.get("auth_admin_id") == admin_id
+        ):
+            # Anciennes sessions : le token Plex ne doit plus voyager dans le cookie
+            session.pop("plex_token", None)
+            return None
+
+        session.clear()
+        wants_html = request.method == "GET" and "text/html" in (request.headers.get("Accept") or "")
+        if wants_html:
+            return redirect(url_for("auth.login"))
+        return jsonify({"ok": False, "success": False, "error": tr("msg.not_logged_in")}), 401
 
     # ------------------------------------------------------------------
     # Blueprints
@@ -227,7 +269,7 @@ def create_app():
         return render_template("error.html",
             code=404,
             icon="🔍",
-            message="Page introuvable.",
+            message=tr("msg.page_not_found"),
             detail=str(e)
         ), 404
 
@@ -236,7 +278,7 @@ def create_app():
         return render_template("error.html",
             code=403,
             icon="🚫",
-            message="Accès refusé.",
+            message=tr("msg.access_denied"),
             detail=str(e)
         ), 403
 
@@ -246,7 +288,7 @@ def create_app():
         return render_template("error.html",
             code=500,
             icon="💥",
-            message="Une erreur interne s'est produite.",
+            message=tr("msg.internal_error"),
             detail=str(e)
         ), 500
 
@@ -257,6 +299,11 @@ def create_app():
         with app.app_context():
             start_ftp_queue_worker(app)
             setup_auto_mkv_hook(app)
+            from .routes.mkv_routes import restore_mkv_queue
+            try:
+                restore_mkv_queue(app)
+            except Exception as e:
+                app.logger.error("[MKV QUEUE] restauration échouée : %s", e)
             from .services.playlist_scheduler import start_playlist_scheduler
             start_playlist_scheduler(app)
             from .services.streaming_label_scheduler import start_streaming_label_scheduler

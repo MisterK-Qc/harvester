@@ -2,11 +2,11 @@ from flask import Blueprint, request, jsonify, current_app, session
 
 from app.services.ftp_index_service import (
     build_ftp_index,
-    ensure_ftp_index,
     load_ftp_index,
     ftp_index_status,
     ftp_index_statuses,
     ftp_index_lock,
+    search_ftp_index,
 )
 
 from app.services.ftp_download_service import (
@@ -21,6 +21,8 @@ from app.services.ftp_download_service import (
     move_ftp_job_down,
     _daily_counter,
     _daily_counter_lock,
+    get_status_for_remote_paths,
+    list_download_jobs,
 )
 
 from app.services.ignore_service import (
@@ -28,6 +30,7 @@ from app.services.ignore_service import (
     add_ignore,
     remove_ignore,
 )
+from ..i18n import tr
 
 ftp_bp = Blueprint("ftp", __name__, url_prefix="/ftp")
 
@@ -56,18 +59,18 @@ def reindex():
         servers = current_app.config.get("FTP_SERVERS") or []
         ftp_cfg = next((s for s in servers if s.get("id") == ftp_id), None)
         if not ftp_cfg:
-            return jsonify({"success": False, "error": f"Serveur FTP '{ftp_id}' introuvable."}), 404
+            return jsonify({"success": False, "error": tr("msg.ftp_server_not_found", id=ftp_id)}), 404
 
     with ftp_index_lock:
         if ftp_index_status.get("running"):
-            return jsonify({"success": False, "error": "Un scan FTP est déjà en cours."}), 409
+            return jsonify({"success": False, "error": tr("msg.ftp_scan_running")}), 409
 
         ftp_index_status.update({
             "running": True, "finished": False, "phase": "starting",
             "current_root": None, "progress": 0, "total": 0,
             "files_found": 0, "estimated_total_files": None, "estimated_percent": 0,
             "comparison_done": 0, "comparison_total": 0, "comparison_percent": 0,
-            "message": "Démarrage du scan FTP...",
+            "message": tr("msg.ftp_scan_start"),
         })
 
     try:
@@ -82,7 +85,7 @@ def reindex():
             ftp_index_status.update({
                 "running": False, "finished": False, "phase": "idle",
                 "current_root": None, "estimated_percent": None,
-                "comparison_percent": 0, "message": f"Erreur index FTP: {e}",
+                "comparison_percent": 0, "message": tr("msg.ftp_index_error", error=e),
             })
         raise
     
@@ -95,8 +98,8 @@ def cancel_scan():
         is_comparing = phase in ("comparing_dashboard",)
         if is_running or is_comparing:
             ftp_index_status["cancel_requested"] = True
-            return jsonify({"success": True, "message": "Annulation demandée."})
-    return jsonify({"success": False, "message": "Aucun scan en cours."}), 400
+            return jsonify({"success": True, "message": tr("msg.cancel_requested")})
+    return jsonify({"success": False, "message": tr("msg.no_scan_running")}), 400
 
 
 @ftp_bp.route("/index_status", methods=["GET"])
@@ -109,6 +112,44 @@ def index_status():
         "generated_at": data.get("generated_at"),
         "ftp_id": ftp_id,
     })
+
+
+@ftp_bp.route("/search", methods=["GET"])
+def search():
+    """Recherche manuelle dans les index FTP (titre ou nom de fichier)."""
+    if not session.get("logged_in"):
+        return jsonify({"ok": False, "error": tr("msg.not_logged_in")}), 401
+
+    q = (request.args.get("q") or "").strip()
+    media_type = (request.args.get("type") or "").strip()
+    if media_type not in ("", "movie", "episode"):
+        media_type = ""
+    if len(q) < 2:
+        return jsonify({"ok": True, "results": []})
+
+    try:
+        results = search_ftp_index(q, media_type)
+        statuses = get_status_for_remote_paths([r["path"] for r in results])
+        for r in results:
+            r["dl"] = statuses.get(r["path"])
+        return jsonify({"ok": True, "results": results})
+    except Exception as e:
+        current_app.logger.exception("[FTP SEARCH] %s", q)
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@ftp_bp.route("/status_by_paths", methods=["POST"])
+def status_by_paths():
+    """État de téléchargement (file / en cours / téléchargé) par chemin FTP."""
+    data = request.get_json() or {}
+    paths = [p for p in (data.get("paths") or []) if isinstance(p, str)][:500]
+    return jsonify({"ok": True, "statuses": get_status_for_remote_paths(paths)})
+
+
+@ftp_bp.route("/jobs", methods=["GET"])
+def jobs():
+    """Téléchargements en file, en cours et terminés récemment."""
+    return jsonify({"ok": True, "jobs": list_download_jobs()})
 
 
 @ftp_bp.route("/queue_download", methods=["POST"])
@@ -154,7 +195,7 @@ def queue_download_batch():
     job_ids, errors = create_ftp_download_jobs_batch(episodes)
 
     if not job_ids:
-        return jsonify({"success": False, "error": "; ".join(errors) or "Aucun job créé"}), 400
+        return jsonify({"success": False, "error": "; ".join(errors) or tr("msg.no_job_created")}), 400
 
     return jsonify({
         "success": True,

@@ -1,35 +1,37 @@
-GENRE_NORMALIZATION_MAP = {
-    "action": "Action",
-    "adventure": "Aventure",
-    "animation": "Animation",
-    "comedy": "Comédie",
-    "crime": "Crime",
-    "documentary": "Documentaire",
-    "drama": "Drame",
-    "family": "Famille",
-    "familial": "Famille",
-    "fantasy": "Fantastique",
-    "history": "Histoire",
-    "horror": "Horreur",
-    "music": "Musique",
-    "mystery": "Mystère",
-    "romance": "Romance",
-    "science fiction": "Science-Fiction",
-    "science-fiction": "Science-Fiction",
-    "tv movie": "Téléfilm",
-    "thriller": "Thriller",
-    "war": "Guerre",
-    "western": "Western",
-    "action & adventure": "Action & Aventure",
-    "sci-fi & fantasy": "Science-Fiction & Fantastique",
+from app.i18n import tr
+
+# Genre Plex (anglais ou français, en minuscules) -> identifiant canonique.
+# Le libellé affiché vient de languages/*.json (clé genre.<id>) dans la langue active.
+GENRE_IDS = {
+    "action": "action",
+    "adventure": "adventure", "aventure": "adventure",
+    "animation": "animation",
+    "comedy": "comedy", "comédie": "comedy",
+    "crime": "crime",
+    "documentary": "documentary", "documentaire": "documentary",
+    "drama": "drama", "drame": "drama",
+    "family": "family", "familial": "family", "famille": "family",
+    "fantasy": "fantasy", "fantastique": "fantasy",
+    "history": "history", "histoire": "history",
+    "horror": "horror", "horreur": "horror",
+    "music": "music", "musique": "music",
+    "mystery": "mystery", "mystère": "mystery",
+    "romance": "romance",
+    "science fiction": "science_fiction", "science-fiction": "science_fiction",
+    "tv movie": "tv_movie", "téléfilm": "tv_movie",
+    "thriller": "thriller",
+    "war": "war", "guerre": "war",
+    "western": "western",
+    "action & adventure": "action_adventure", "action & aventure": "action_adventure",
+    "sci-fi & fantasy": "scifi_fantasy", "science-fiction & fantastique": "scifi_fantasy",
 }
 
 
 def normalize_genre(genre_tag):
     if not genre_tag:
-        return "Inconnu"
-    normalized = genre_tag.lower().strip()
-    return GENRE_NORMALIZATION_MAP.get(normalized, genre_tag.capitalize())
+        return tr("genre.unknown")
+    genre_id = GENRE_IDS.get(genre_tag.lower().strip())
+    return tr(f"genre.{genre_id}") if genre_id else genre_tag.capitalize()
 
 
 def parse_resolution(res_str):

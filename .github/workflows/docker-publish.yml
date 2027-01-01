@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - beta
+      - alpha
     tags:
       - 'v*'
   workflow_dispatch:
@@ -65,3 +66,27 @@ jobs:
             BUILD_DATE=${{ steps.date.outputs.date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Page Release GitHub : seulement sur un tag v*, une fois l'image publiée.
+  # Notes lues dans docs/releases/<tag>.md, sinon générées par GitHub.
+  release:
+    needs: build-and-push
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          notes="docs/releases/${TAG}.md"
+          if [ -f "$notes" ]; then
+            gh release create "$TAG" --verify-tag --title "Harvester ${TAG#v}" --notes-file "$notes"
+          else
+            gh release create "$TAG" --verify-tag --title "Harvester ${TAG#v}" --generate-notes
+          fi

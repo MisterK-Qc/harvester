@@ -9,9 +9,20 @@ import threading as _threading
 from typing import Optional, Tuple, List, Dict
 from flask import current_app
 from app.config_paths import MKV_LANGUAGES_FILE as _MKV_LANGUAGES_FILE
+from app.i18n import tr
 
 _lang_lock = _threading.Lock()
 _BASE_LANGUAGES = ["fr", "fr-CA", "en", "en-US", "es", "pt", "pt-BR", "de", "it", "ja", "ko", "zh", "und"]
+
+
+def _name_indicates_fr_ca(name_l: str) -> bool:
+    """Le nom de piste (en minuscules) indique-t-il du français canadien ?"""
+    return (
+        'vfq' in name_l or 'quebec' in name_l or 'québec' in name_l or
+        ' canada' in name_l or '(qc' in name_l or 'canadien' in name_l or
+        'french (canada)' in name_l or 'français (canada)' in name_l or
+        'fr-ca' in name_l or 'fr_ca' in name_l or 'fr ca' in name_l
+    )
 
 
 def load_mkv_languages() -> list:
@@ -59,7 +70,37 @@ def register_mkv_languages(new_codes: list) -> None:
                 pass
 
 
+ISO1_TO_ISO3 = {
+    "fr": "fra", "en": "eng", "es": "spa", "pt": "por",
+    "de": "deu", "it": "ita", "ja": "jpn", "ko": "kor",
+    "zh": "zho", "ru": "rus", "ar": "ara", "und": "und",
+}
+
+LANG_DISPLAY_NAMES = {
+    "fr-ca": "Français (Canada)",
+    "fr":    "Français",
+    "en-us": "English (US)",
+    "en-gb": "English (UK)",
+    "en":    "English",
+    "es":    "Español",
+    "pt-br": "Português (Brasil)",
+    "pt":    "Português",
+    "de":    "Deutsch",
+    "it":    "Italiano",
+    "ja":    "日本語",
+    "ko":    "한국어",
+    "zh":    "中文",
+    "ru":    "Русский",
+    "ar":    "العربية",
+    "nl":    "Nederlands",
+    "fil":   "Filipino",
+}
+
 VIDEO_EXTS = (".mkv", ".mp4", ".avi", ".mov", ".mpeg")
+
+# .webm est un profil restreint du conteneur Matroska — mkvmerge/mkvpropedit
+# l'éditent exactement comme un .mkv.
+MATROSKA_EXTS = (".mkv", ".webm")
 
 # StreamFab service name → scene abbreviation (most specific patterns first)
 _SERVICE_TAG_MAP = [
@@ -156,11 +197,16 @@ def _resolve_series_folder_name(dst_dir: str, series_name: str, stem: str) -> st
     return series_name
 
 
-def _apply_scene_name(src_file: str, dst_file: str, team: str = "MKQC") -> str:
+def _apply_scene_name(src_file: str, dst_file: str, team: Optional[str] = None) -> str:
     """
     Rename dst_file using the scene naming convention from rename_scene_service.
     Uses MediaInfo on the remuxed output and service detection on the source path.
     Returns the final file path.
+
+    team : team par défaut à apposer quand le nom source n'en contient pas
+           (ex. "MKQC" pour nos propres rips). La team d'origine détectée dans
+           le nom source a toujours priorité — on ne s'attribue jamais le
+           release de quelqu'un d'autre. None = aucune team ajoutée.
     """
     try:
         from app.services import rename_scene_service as _rss
@@ -211,7 +257,8 @@ def _apply_scene_name(src_file: str, dst_file: str, team: str = "MKQC") -> str:
             video_codec=video_codec, audio_codec=audio_codec,
             audio_channels=audio_channels, hdr=hdr, team=None,
             lang_tag=lang_tag, edition=edition, subtitle=subtitle,
-            team_name=(team or team_name),
+            team_name=(team_name or team),
+            custom=bool(mi.get("custom_audio")),
         )
         if len(new_stem) > 180:
             new_stem = new_stem[:180].rstrip()
@@ -317,6 +364,39 @@ def to_win32_safe_path(path: str) -> str:
     return path
 
 
+_ISO639_2_TO_1 = {
+    "eng": "en",
+    "fre": "fr", "fra": "fr",
+    "ger": "de", "deu": "de",
+    "spa": "es",
+    "por": "pt",
+    "ita": "it",
+    "jpn": "ja",
+    "chi": "zh", "zho": "zh",
+}
+
+# Suffixes de nom posés par le Multi Audio Merger, à garder si la langue change.
+_KEPT_NAME_SUFFIXES = (" (synchro)", " (synced)")
+
+
+def track_lang_code(props: Dict) -> str:
+    """Code de langue d'une piste audio tel qu'affiché dans le menu de la page MKV."""
+    ietf = (props.get("language_ietf") or "").strip()
+    raw = (props.get("language") or "").strip()
+    name_l = (props.get("track_name") or "").strip().lower()
+
+    base_l = (ietf or raw or "und").lower()
+    if len(base_l) == 3 and base_l in _ISO639_2_TO_1:
+        base_l = _ISO639_2_TO_1[base_l]
+    if _name_indicates_fr_ca(name_l) or base_l in ("fr-ca", "fr_ca"):
+        base_l = "fr-ca"
+    if base_l.startswith("en"):
+        base_l = "en"
+    if base_l.startswith("fr") and base_l not in ("fr", "fr-ca"):
+        base_l = "fr"
+    return base_l
+
+
 def extract_languages(file_path: str, mkvmerge_path: str) -> List[Dict]:
     """
     Retourne une liste de dicts {track_index, lang_code, label} pour les pistes audio.
@@ -325,23 +405,6 @@ def extract_languages(file_path: str, mkvmerge_path: str) -> List[Dict]:
     if not mkvmerge_path:
         return [{"track_index": 1, "lang_code": "erreur", "label": "Erreur: MKVToolNix introuvable"}]
 
-    def _is_fr_ca_name(name_l: str) -> bool:
-        return (
-            "vfq" in name_l or "quebec" in name_l or "québec" in name_l or
-            " canada" in name_l or "(qc" in name_l or "canadien" in name_l or
-            "french (canada)" in name_l or "français (canada)" in name_l
-        )
-
-    iso639_2_to_1 = {
-        "eng": "en",
-        "fre": "fr", "fra": "fr",
-        "ger": "de", "deu": "de",
-        "spa": "es",
-        "por": "pt",
-        "ita": "it",
-        "jpn": "ja",
-        "chi": "zh", "zho": "zh",
-    }
 
     try:
         safe_path = to_win32_safe_path(file_path)
@@ -363,24 +426,8 @@ def extract_languages(file_path: str, mkvmerge_path: str) -> List[Dict]:
 
         for track in audio_tracks:
             props = track.get("properties", {}) or {}
-            ietf = (props.get("language_ietf") or "").strip()
-            raw = (props.get("language") or "").strip()
             name = (props.get("track_name") or "").strip()
-
-            base = ietf or raw or "und"
-            base_l = base.lower()
-            name_l = name.lower()
-
-            if len(base_l) == 3 and base_l in iso639_2_to_1:
-                base_l = iso639_2_to_1[base_l]
-
-            if _is_fr_ca_name(name_l) or base_l in ("fr-ca", "fr_ca"):
-                base_l = "fr-ca"
-
-            if base_l.startswith("en"):
-                base_l = "en"
-            if base_l.startswith("fr") and base_l not in ("fr", "fr-ca"):
-                base_l = "fr"
+            base_l = track_lang_code(props)
 
             display = f"{base_l} ({name})" if name else base_l
             langs.append({"track_index": audio_idx, "lang_code": base_l, "label": display})
@@ -391,6 +438,54 @@ def extract_languages(file_path: str, mkvmerge_path: str) -> List[Dict]:
 
     except Exception:
         return []
+
+
+def build_audio_language_edit_cmd(mkvpropedit_path: str, safe_path: str,
+                                   track_index: int, new_lang: str,
+                                   current_name: str = "") -> Optional[List[str]]:
+    """
+    Construit la commande mkvpropedit pour corriger la langue d'une piste audio
+    (track_index 1-based, tel que retourné par extract_languages). Retourne None
+    si new_lang est vide. Un suffixe « (synchro) » du nom actuel est conservé.
+    """
+    new_lang = (new_lang or "").strip()
+    if not new_lang:
+        return None
+    base = new_lang.split("-")[0].lower()
+    iso3 = ISO1_TO_ISO3.get(base, base[:3] if len(base) >= 3 else base)
+    track_name = LANG_DISPLAY_NAMES.get(new_lang.lower(), new_lang)
+    cur_l = (current_name or "").strip().lower()
+    suffix = next((s for s in _KEPT_NAME_SUFFIXES if cur_l.endswith(s)), "")
+    if suffix:
+        track_name += suffix
+    return [
+        mkvpropedit_path, safe_path,
+        "--edit", f"track:a{track_index}",
+        # Ordre important : depuis MKVToolNix récent, « language » réécrit aussi
+        # l'élément IETF (fr-CA → fr). Le code IETF doit donc passer en dernier.
+        "--set", f"language={iso3}",
+        "--set", f"language-ietf={new_lang}",
+        "--set", f"name={track_name}",
+    ]
+
+
+def set_audio_track_language(file_path: str, mkvpropedit_path: str,
+                              track_index: int, new_lang: str,
+                              current_name: str = "") -> None:
+    """
+    Corrige l'étiquette de langue d'une piste audio directement sur un fichier
+    déjà présent dans la bibliothèque (par opposition à remux_file, qui traite
+    les fichiers encore dans l'inbox). Lève une exception si mkvpropedit échoue.
+    """
+    safe_path = to_win32_safe_path(file_path)
+    cmd = build_audio_language_edit_cmd(mkvpropedit_path, safe_path, track_index, new_lang,
+                                        current_name=current_name)
+    if not cmd:
+        raise ValueError(tr("msg.lang_empty"))
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if result.returncode != 0:
+        detail = (result.stdout or "").strip() or (result.stderr or "").strip() or tr("msg.no_detail")
+        raise RuntimeError(f"mkvpropedit (code {result.returncode}): {detail}")
 
 
 def get_mkv_status(languages: List[Dict]) -> str:
@@ -407,6 +502,11 @@ def get_mkv_status(languages: List[Dict]) -> str:
 def find_source_path(relative_path: str, source_dirs: list[str]):
     for base in source_dirs:
         attempt = os.path.join(base, relative_path)
+        # Sécurité : refuser tout chemin qui sort du dossier source (../, chemin absolu, symlink)
+        real_base = os.path.realpath(base)
+        real_attempt = os.path.realpath(attempt)
+        if real_attempt != real_base and not real_attempt.startswith(real_base + os.sep):
+            continue
         if os.path.exists(attempt):
             return attempt, base
     return None, None
@@ -573,10 +673,12 @@ def _extract_edition(stem: str) -> Tuple[str, str]:
         s = re.sub(r"\.\.+", ".", s)   # collapse double dots (scene releases)
         return s.strip(" -._")
 
-    # Bracketed edition [Something] — use content verbatim
-    m = re.search(r"\[([^\]]+)\]", stem)
-    if m:
-        return _clean(stem[:m.start()] + stem[m.end():]), m.group(1).strip()
+    # Bracketed edition [Something] — use content verbatim, sauf langue/année/
+    # résolution ([Multi] ajouté par le Multi Audio Merger n'est pas une édition).
+    from app.services.rename_scene_service import is_non_edition_bracket
+    for m in re.finditer(r"\[([^\]]+)\]", stem):
+        if not is_non_edition_bracket(m.group(1)):
+            return _clean(stem[:m.start()] + stem[m.end():]), m.group(1).strip()
 
     # Scene-style / title-embedded keywords
     for pattern, edition_name in _EDITION_PATTERNS:
@@ -585,6 +687,24 @@ def _extract_edition(stem: str) -> Tuple[str, str]:
             return _clean(stem[:m.start()] + stem[m.end():]), edition_name
 
     return stem, ""
+
+
+def edition_suffix_for_original(stem: str) -> str:
+    """
+    Pour un nom de fichier conservé tel quel (release FTP) : retourne la balise
+    Plex « {edition-…} » à AJOUTER en fin de nom si une édition est détectée,
+    sinon "". Rien n'est retiré du nom d'origine.
+
+    Contrairement à _extract_edition, on n'utilise que les mots-clés connus :
+    la règle « [texte entre crochets] » donnerait des faux positifs sur les
+    noms de release (ex. « [1080p] »).
+    """
+    if re.search(r"\{edition-[^}]+\}", stem, re.IGNORECASE):
+        return ""
+    for pattern, edition_name in _EDITION_PATTERNS:
+        if pattern.search(stem):
+            return f" {{edition-{edition_name}}}"
+    return ""
 
 
 def _clean_movie_stem_for_plex(stem: str) -> Tuple[str, Optional[int]]:
@@ -636,10 +756,25 @@ def build_destination_path(
     dst_dir: str,
     is_series_category: bool,
     forced_series_name: str = "",
+    keep_original_name: bool = False,
 ) -> str:
+    """
+    keep_original_name : True pour les fichiers FTP (releases de tiers) — le nom
+    de fichier est conservé tel quel (seule l'extension devient .mkv et les
+    caractères interdits par le système de fichiers sont retirés). La structure
+    de dossiers Plex (série / Season NN) s'applique quand même.
+    """
     raw_filename = os.path.basename(src_file)
     stem, ext = os.path.splitext(raw_filename)
-    filename = normalize_service_tag(stem) + ext
+
+    if keep_original_name:
+        filename = stem + ".mkv"
+        if not is_series_category:
+            # Nom intact ; on AJOUTE seulement la balise d'édition Plex si détectée
+            out_stem = stem + edition_suffix_for_original(stem)
+            return os.path.join(dst_dir, to_safe_filename(out_stem + ".mkv"))
+    else:
+        filename = normalize_service_tag(stem) + ext
 
     if not is_series_category:
         stem_clean, edition = _extract_edition(stem)
@@ -712,30 +847,11 @@ def probe_tracks(src_file: str, mkvmerge_path: str) -> Dict:
     return json.loads(result.stdout)
 
 def choose_audio_track(meta: Dict) -> Optional[Dict]:
-    def _name_indicates_fr_ca(name_l: str) -> bool:
-        return (
-            'vfq' in name_l or 'quebec' in name_l or 'québec' in name_l or
-            ' canada' in name_l or '(qc' in name_l or 'canadien' in name_l or
-            'french (canada)' in name_l or 'français (canada)' in name_l
-        )
-
+    """Piste audio à mettre par défaut selon DEFAULT_AUDIO_PRIORITY (page Config)."""
+    from app.services.audio_default_service import choose_default, get_priority
     audio_tracks = [t for t in meta.get("tracks", []) if t.get("type") == "audio"]
-
-    for t in audio_tracks:
-        props = t.get("properties", {}) or {}
-        lang_ietf = (props.get("language_ietf") or "").lower()
-        tname_l = (props.get("track_name") or "").lower()
-        if "fr-ca" in lang_ietf or "fr_ca" in lang_ietf or _name_indicates_fr_ca(tname_l):
-            return t
-
-    for t in audio_tracks:
-        props = t.get("properties", {}) or {}
-        lang_ietf = (props.get("language_ietf") or "").lower()
-        lang_raw = (props.get("language") or "").lower()
-        if lang_ietf.startswith("fr") or lang_raw.startswith("fr"):
-            return t
-
-    return None
+    idx = choose_default([t.get("properties", {}) or {} for t in audio_tracks], get_priority())
+    return audio_tracks[idx] if idx is not None else None
 
 def run_command_cancelable(cmd, job_id, active_processes, cancel_flags, progress_lock, progress_callback=None):
     proc = subprocess.Popen(
@@ -772,7 +888,7 @@ def run_command_cancelable(cmd, job_id, active_processes, cancel_flags, progress
                     proc.terminate()
                 except Exception:
                     pass
-                raise MKVCancelledError("Traitement annulé")
+                raise MKVCancelledError(tr("msg.processing_cancelled"))
 
             if proc.poll() is not None:
                 break
@@ -798,6 +914,120 @@ def run_command_cancelable(cmd, job_id, active_processes, cancel_flags, progress
             if active_processes.get(job_id) is proc:
                 active_processes.pop(job_id, None)
 
+def _parse_hms(value: str) -> Optional[float]:
+    """'00:43:12.799000000' → 2592.799 (tag DURATION Matroska)."""
+    try:
+        h, m, s = (value or "").split(":")
+        return int(h) * 3600 + int(m) * 60 + float(s)
+    except (ValueError, AttributeError):
+        return None
+
+
+# Marge tolérée entre la fin de la vidéo et le dernier sous-titre (génériques, arrondis).
+_SUB_END_MARGIN_S = 30.0
+_MAX_HOUR_SHIFT = 10
+
+
+def detect_subtitle_offsets(src_file: str) -> Tuple[Dict[int, int], List[str]]:
+    """Repère les pistes de sous-titres décalées d'un nombre entier d'heures.
+
+    Cas typique : SRT tiré d'une source broadcast dont les timecodes commencent
+    à 01:00:00 — toute la piste est à +1 h, après la fin de la vidéo. mkvmerge
+    recopie fidèlement ces horodatages, la durée du conteneur double et Plex ne
+    marque jamais l'épisode comme vu.
+
+    Retourne ({rang_sous_titre: délai_ms}, [avertissements]). Le rang est la
+    position de la piste parmi les sous-titres (0 = premier), pour la faire
+    correspondre aux pistes « subtitles » de mkvmerge -J indépendamment du
+    conteneur source. Ne lève jamais : en cas d'échec, ({}, []).
+    """
+    try:
+        res = subprocess.run(
+            ["ffprobe", "-v", "error",
+             "-show_entries", "stream=index,codec_type,duration:stream_tags=DURATION:stream_disposition=attached_pic",
+             "-of", "json", src_file],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        streams = json.loads(res.stdout or "{}").get("streams", [])
+    except Exception as e:
+        logging.getLogger(__name__).warning("[MKV] ffprobe streams failed for %s: %s", src_file, e)
+        return {}, []
+
+    def _stream_duration(s) -> Optional[float]:
+        try:
+            if s.get("duration"):
+                return float(s["duration"])
+        except (TypeError, ValueError):
+            pass
+        return _parse_hms((s.get("tags") or {}).get("DURATION", ""))
+
+    media_dur = None
+    for kind in ("video", "audio"):
+        for s in streams:
+            if s.get("codec_type") != kind or (s.get("disposition") or {}).get("attached_pic"):
+                continue
+            d = _stream_duration(s)
+            if d:
+                media_dur = d
+                break
+        if media_dur:
+            break
+
+    sub_indexes = [s["index"] for s in streams if s.get("codec_type") == "subtitle"]
+    if not media_dur or not sub_indexes:
+        return {}, []
+
+    try:
+        res = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "s",
+             "-show_entries", "packet=stream_index,pts_time,duration_time",
+             "-of", "csv=p=0", src_file],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
+        )
+    except Exception as e:
+        logging.getLogger(__name__).warning("[MKV] ffprobe packets failed for %s: %s", src_file, e)
+        return {}, []
+
+    spans: Dict[int, List[float]] = {}  # index → [premier début, dernière fin]
+    for line in res.stdout.splitlines():
+        parts = line.strip().split(",")
+        if len(parts) < 2:
+            continue
+        try:
+            idx = int(parts[0])
+            start = float(parts[1])
+            end = start + (float(parts[2]) if len(parts) > 2 and parts[2] not in ("", "N/A") else 0.0)
+        except ValueError:
+            continue
+        span = spans.setdefault(idx, [start, end])
+        span[0] = min(span[0], start)
+        span[1] = max(span[1], end)
+
+    offsets: Dict[int, int] = {}
+    warnings: List[str] = []
+    limit = media_dur + _SUB_END_MARGIN_S
+    for rank, idx in enumerate(sub_indexes):
+        span = spans.get(idx)
+        if not span or span[1] <= limit:
+            continue
+        first, last = span
+        shift_h = next(
+            (h for h in range(1, _MAX_HOUR_SHIFT + 1)
+             if first - h * 3600 >= 0 and last - h * 3600 <= limit),
+            None,
+        )
+        if shift_h:
+            offsets[rank] = -shift_h * 3600 * 1000
+            warnings.append(
+                f"subtitle stream {idx}: {first:.0f}s->{last:.0f}s vs media {media_dur:.0f}s, shifted -{shift_h}h"
+            )
+        else:
+            warnings.append(
+                f"subtitle stream {idx}: ends at {last:.0f}s, beyond media {media_dur:.0f}s (no whole-hour fix)"
+            )
+    return offsets, warnings
+
+
 def remux_file(
     src_file: str,
     dst_file: str,
@@ -808,8 +1038,15 @@ def remux_file(
     cancel_flags=None,
     progress_lock=None,
     progress_callback=None,
-    language_overrides: dict = None,
+    language_overrides: Optional[dict] = None,
+    origin: str = "local",
 ) -> None:
+    """
+    origin : "ftp" pour un fichier téléchargé d'un FTP (release d'un tiers) —
+             aucun renommage scène, le nom d'origine est conservé. "local"
+             (défaut) = nos propres rips (StreamFab, etc.) → renommage scène,
+             team MKQC si le nom n'en a pas.
+    """
     parent_dir = os.path.dirname(dst_file)
     # Collect dirs that don't exist yet so we can fix permissions on each after makedirs
     _new_dirs: list[str] = []
@@ -829,13 +1066,6 @@ def remux_file(
             return run_command_cancelable(cmd, job_id, active_processes, cancel_flags, progress_lock, progress_callback=cb)
         return subprocess.run(cmd, check=True, text=True, encoding="utf-8")
 
-    def _name_indicates_fr_ca(name_l: str) -> bool:
-        return (
-            'vfq' in name_l or 'quebec' in name_l or 'québec' in name_l or
-            ' canada' in name_l or '(qc' in name_l or 'canadien' in name_l or
-            'french (canada)' in name_l or 'français (canada)' in name_l or
-            'fr-ca' in name_l or 'fr ca' in name_l
-        )
 
     def _is_same_track(remuxed_track: Dict, original_track: Dict) -> bool:
         rp = remuxed_track.get("properties", {}) or {}
@@ -853,8 +1083,20 @@ def remux_file(
         meta = probe_tracks(src_file, mkvmerge_path)
         target_track = choose_audio_track(meta)
 
+        # Sous-titres décalés d'heures entières (SRT broadcast à 01:00:00) :
+        # recalés via --sync, sinon la durée du conteneur est gonflée.
+        sub_offsets, sub_warnings = detect_subtitle_offsets(safe_src)
+        for w in sub_warnings:
+            logging.getLogger(__name__).warning("[MKV] %s | %s", os.path.basename(src_file), w)
+        sync_args: List[str] = []
+        if sub_offsets:
+            src_subs = [t for t in meta.get("tracks", []) if t.get("type") == "subtitles"]
+            for rank, delay_ms in sub_offsets.items():
+                if rank < len(src_subs) and src_subs[rank].get("id") is not None:
+                    sync_args += ["--sync", f"{src_subs[rank]['id']}:{delay_ms}"]
+
         # Remux complet: on garde toutes les pistes
-        cmd = [mkvmerge_path, "-o", safe_dst, safe_src]
+        cmd = [mkvmerge_path, "-o", safe_dst, *sync_args, safe_src]
         _run(cmd, cb=progress_callback)
 
         remuxed_meta = probe_tracks(dst_file, mkvmerge_path)
@@ -864,46 +1106,24 @@ def remux_file(
         selected_remuxed_track = None
 
         if target_track:
-            target_props = target_track.get("properties", {}) or {}
-            target_name_l = (target_props.get("track_name") or "").lower()
-            target_lang_ietf = (target_props.get("language_ietf") or "").lower()
-            target_lang = (target_props.get("language") or "").lower()
-
             # Tente d'abord de retrouver exactement la même piste après remux
             for rt in remuxed_audio_tracks:
                 if _is_same_track(rt, target_track):
                     selected_remuxed_track = rt
                     break
 
-            # Fallback sur le type de piste recherché
+            # Repli : le remux garde toutes les pistes dans le même ordre,
+            # on retrouve donc la piste choisie par sa position.
             if not selected_remuxed_track:
-                target_is_fr_ca = (
-                    "fr-ca" in target_lang_ietf or
-                    target_lang in {"fr-ca", "fra-ca", "fre-ca"} or
-                    _name_indicates_fr_ca(target_name_l)
-                )
+                src_audio = [t for t in meta.get("tracks", []) if t.get("type") == "audio"]
+                pos = next((i for i, t in enumerate(src_audio) if t.get("id") == target_track.get("id")), None)
+                if pos is not None and pos < len(remuxed_audio_tracks):
+                    selected_remuxed_track = remuxed_audio_tracks[pos]
 
-                for rt in remuxed_audio_tracks:
-                    rp = rt.get("properties", {}) or {}
-                    r_name_l = (rp.get("track_name") or "").lower()
-                    r_lang_ietf = (rp.get("language_ietf") or "").lower()
-                    r_lang = (rp.get("language") or "").lower()
-
-                    if target_is_fr_ca:
-                        if (
-                            "fr-ca" in r_lang_ietf or
-                            r_lang in {"fr-ca", "fra-ca", "fre-ca"} or
-                            _name_indicates_fr_ca(r_name_l)
-                        ):
-                            selected_remuxed_track = rt
-                            break
-                    else:
-                        if r_lang_ietf.startswith("fr") or r_lang.startswith("fr"):
-                            selected_remuxed_track = rt
-                            break
-
-        # Fallback intelligent si aucune piste FR / FR-CA trouvée
-        if not selected_remuxed_track and remuxed_audio_tracks:
+        # Fallback : 1re piste audio si aucune langue de la liste n'est présente
+        # (liste vide dans la config = aucune piste par défaut voulue).
+        from app.services.audio_default_service import get_priority
+        if not selected_remuxed_track and remuxed_audio_tracks and get_priority():
             selected_remuxed_track = remuxed_audio_tracks[0]
             try:
                 current_app.logger.warning(
@@ -962,9 +1182,10 @@ def remux_file(
                 if should_normalize_to_french:
                     ietf_target = "fr-CA" if is_fr_ca else "fr-FR"
                     iso_target = "fra"
+                    # IETF en dernier : « language » réécrit aussi l'IETF (fr-CA → fr)
                     edit_cmd.extend([
-                        "--set", f"language-ietf={ietf_target}",
                         "--set", f"language={iso_target}",
+                        "--set", f"language-ietf={ietf_target}",
                     ])
 
                 _run(edit_cmd)
@@ -992,57 +1213,31 @@ def remux_file(
                     pass
 
         # Désactiver les sous-titres par défaut sans toucher au forced
-        for st in remuxed_subs:
-            tid = st.get("id")
-            if tid is not None:
-                _run([
-                    mkvpropedit_path, safe_dst,
-                    "--edit", f"track:{tid}",
-                    "--set", "flag-default=0"
-                ])
+        # track:sN = N-ième piste de sous-titres (base 1). L'id mkvmerge -J est
+        # en base 0 sur toutes les pistes : track:{id} visait la piste précédente.
+        for idx, _st in enumerate(remuxed_subs, start=1):
+            _run([
+                mkvpropedit_path, safe_dst,
+                "--edit", f"track:s{idx}",
+                "--set", "flag-default=0"
+            ])
 
         # Appliquer les overrides de langue utilisateur
+        # Une langue identique à celle de la piste est ignorée : réécrire le nom
+        # effacerait « (synchro) » ou le nom d'origine de la piste.
         if language_overrides:
-            _ISO1_TO_ISO3 = {
-                "fr": "fra", "en": "eng", "es": "spa", "pt": "por",
-                "de": "deu", "it": "ita", "ja": "jpn", "ko": "kor",
-                "zh": "zho", "ru": "rus", "ar": "ara", "und": "und",
-            }
-            _LANG_NAMES = {
-                "fr-ca": "Français (Canada)",
-                "fr":    "Français",
-                "en-us": "English (US)",
-                "en-gb": "English (UK)",
-                "en":    "English",
-                "es":    "Español",
-                "pt-br": "Português (Brasil)",
-                "pt":    "Português",
-                "de":    "Deutsch",
-                "it":    "Italiano",
-                "ja":    "日本語",
-                "ko":    "한국어",
-                "zh":    "中文",
-                "ru":    "Русский",
-                "ar":    "العربية",
-                "nl":    "Nederlands",
-                "fil":   "Filipino",
-            }
+            final_audio = [t for t in probe_tracks(dst_file, mkvmerge_path).get("tracks", [])
+                           if t.get("type") == "audio"]
             for str_idx, new_lang in (language_overrides or {}).items():
                 try:
                     idx = int(str_idx)
-                    new_lang = (new_lang or "").strip()
-                    if not new_lang:
+                    props = (final_audio[idx - 1].get("properties") or {}) if 0 < idx <= len(final_audio) else {}
+                    if props and (new_lang or "").strip().lower() == track_lang_code(props):
                         continue
-                    base = new_lang.split("-")[0].lower()
-                    iso3 = _ISO1_TO_ISO3.get(base, base[:3] if len(base) >= 3 else base)
-                    track_name = _LANG_NAMES.get(new_lang.lower(), new_lang)
-                    _run([
-                        mkvpropedit_path, safe_dst,
-                        "--edit", f"track:a{idx}",
-                        "--set", f"language-ietf={new_lang}",
-                        "--set", f"language={iso3}",
-                        "--set", f"name={track_name}",
-                    ])
+                    cmd = build_audio_language_edit_cmd(mkvpropedit_path, safe_dst, idx, new_lang,
+                                                        current_name=props.get("track_name") or "")
+                    if cmd:
+                        _run(cmd)
                 except Exception:
                     pass
 
@@ -1055,7 +1250,9 @@ def remux_file(
             fix_permissions(parent_dir)
 
         # Renommage scène + année dossier série
-        _apply_scene_name(src_file, dst_file)
+        # Fichiers FTP : nom 100 % original, pas de renommage scène.
+        if origin != "ftp":
+            _apply_scene_name(src_file, dst_file, team="MKQC")
 
     except MKVCancelledError:
         if os.path.exists(dst_file):

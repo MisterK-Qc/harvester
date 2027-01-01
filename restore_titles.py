@@ -68,7 +68,7 @@ def tmdb_request(url):
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=8) as resp:
             return json.loads(resp.read().decode("utf-8"))
-    except Exception as e:
+    except Exception:
         return None
 
 
@@ -247,14 +247,14 @@ def process_file(filepath, api_key, dry_run, lang, force_tv, force_movie, stats)
         return
 
     if new_path.exists():
-        print(f"     ⚠  Cible existe déjà, ignoré.")
+        print("     ⚠  Cible existe déjà, ignoré.")
         stats["skipped"] += 1
         return
 
     try:
         filepath.rename(new_path)
         stats["renamed"] += 1
-        print(f"     ✅ Renommé !")
+        print("     ✅ Renommé !")
     except Exception as e:
         print(f"     ❌ Erreur : {e}")
         stats["errors"] += 1

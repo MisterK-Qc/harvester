@@ -1,54 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Outils — Harvester{% endblock %}
+{% block title %}{{ t("tools.page_title") }} — Harvester{% endblock %}
 
 {% block head %}
 <style>
-  .tools-layout {
-    display: flex;
-    height: calc(100vh - var(--nav-h, 48px));
-  }
-  .tools-sidebar {
-    width: 200px;
-    flex-shrink: 0;
-    background: #1a1a2e;
-    border-right: 1px solid #333;
-    padding: 1rem 0;
-  }
-  .tools-sidebar-item {
-    display: block;
-    padding: 0.75rem 1.25rem;
-    color: #aaa;
-    text-decoration: none;
-    font-size: 0.9rem;
-    border-left: 3px solid transparent;
-    transition: all 0.15s;
-  }
-  .tools-sidebar-item:hover { color: #fff; background: rgba(255,255,255,0.05); }
-  .tools-sidebar-item.active { color: #e5a00d; border-left-color: #e5a00d; background: rgba(229,160,13,0.08); }
-  .tools-sidebar-label { padding: 0.5rem 1.25rem; font-size: 0.7rem; text-transform: uppercase; color: #555; letter-spacing: 0.08em; }
-
-  .tools-content {
-    flex: 1;
-    overflow-y: auto;
-    padding: 1.5rem 2rem;
-  }
-  .tools-title {
-    font-size: 1.2rem;
-    font-weight: 600;
-    color: #e5a00d;
-    margin-bottom: 1.5rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid #333;
-  }
-  .tools-section { margin-bottom: 1.5rem; }
-  .tools-section-label {
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
-    color: #888;
-    margin-bottom: 0.5rem;
-  }
-
   .lib-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -224,44 +178,74 @@
     color: #e5a00d;
     margin-bottom: 1rem;
   }
+
+  .lf-result-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    background: #1e1e30;
+    border: 1px solid #333;
+    border-radius: 6px;
+    margin-bottom: 0.3rem;
+    cursor: pointer;
+    font-size: 0.85rem;
+    transition: border-color 0.15s;
+  }
+  .lf-result-row:hover { border-color: #e5a00d; }
+  .lf-badge { font-size: 0.65rem; padding: 1px 6px; border-radius: 3px; background: #333; color: #aaa; }
+  .lf-result-back { color: #888; cursor: pointer; }
+
+  .lf-part-card {
+    background: #1e1e30;
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 0.75rem 1rem;
+    margin-bottom: 0.75rem;
+  }
+  .lf-part-file {
+    font-family: monospace;
+    font-size: 0.78rem;
+    color: #888;
+    margin-bottom: 0.6rem;
+    word-break: break-all;
+  }
+  .lf-track-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.4rem 0;
+    border-top: 1px solid #2a2a40;
+    font-size: 0.85rem;
+  }
+  .lf-track-row:first-of-type { border-top: none; }
+  .lf-track-current { color: #ccc; min-width: 10rem; }
+  .lf-track-current b { color: #fff; }
+  .lf-track-select {
+    background: #0d0d1a;
+    border: 1px solid #444;
+    border-radius: 4px;
+    padding: 0.3rem 0.5rem;
+    color: #fff;
+    font-size: 0.82rem;
+  }
+  .lf-track-select:focus { outline: none; border-color: #e5a00d; }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="tools-layout">
 
-  <!-- Sidebar -->
-  <nav class="tools-sidebar">
-    <div class="tools-sidebar-label">Outils</div>
-    <a href="{{ url_for('tools.tools_page', tool='streaming') }}"
-       class="tools-sidebar-item {% if active_tool == 'streaming' %}active{% endif %}">
-      🏷️ Étiquettes streaming
-    </a>
-    <a href="{{ url_for('tools.tools_page', tool='rename') }}"
-       class="tools-sidebar-item {% if active_tool == 'rename' %}active{% endif %}">
-      ✏️ Rename Scene
-    </a>
-    <a href="{{ url_for('tools.tools_page', tool='multi_audio') }}"
-       class="tools-sidebar-item {% if active_tool == 'multi_audio' %}active{% endif %}">
-      🎵 Multi Audio Merger
-    </a>
-    <a href="{{ url_for('tools.tools_page', tool='spotify') }}"
-       class="tools-sidebar-item {% if active_tool == 'spotify' %}active{% endif %}">
-      🎧 Téléchargement Spotify
-    </a>
-  </nav>
+  {% include "_tools_sidebar.html" %}
 
   <!-- Contenu principal -->
   <main class="tools-content">
 
     {% if active_tool == 'streaming' %}
     <!-- ======================== ÉTIQUETTES STREAMING ======================== -->
-    <div class="tools-title">🏷️ Étiquettes streaming Plex</div>
+    <div class="tools-title">{{ t("tools.streaming_title") }}</div>
     <p style="color:#aaa;font-size:0.85rem;margin-bottom:1.5rem;">
-      Interroge TMDb par item pour ajouter automatiquement les étiquettes de service streaming
-      (Netflix, Prime Video, Disney+…) dans Plex. Compatible avec les collections et l'overlay
-      Kometa basés sur <code>plex_search: label: X</code>. Un item déjà étiqueté n'est plus
-      jamais retouché — chaque item n'est vérifié qu'une seule fois.
+      {{ t("tools.streaming_desc") | safe }}
     </p>
 
     {% if error %}
@@ -272,25 +256,25 @@
 
     <!-- Bibliothèques -->
     <div class="tools-section">
-      <div class="tools-section-label">Bibliothèques</div>
+      <div class="tools-section-label">{{ t("tools.libraries") }}</div>
       {% if libraries %}
       <div class="lib-grid" id="lib-grid">
         {% for lib in libraries %}
         <label class="lib-card">
           <input type="checkbox" class="lib-check" value="{{ lib.name }}" checked>
           <span>{{ lib.name }}</span>
-          <span class="lib-type-badge">{{ "série" if lib.type == "show" else "film" }}</span>
+          <span class="lib-type-badge">{{ t("tools.type_show") if lib.type == "show" else t("tools.type_movie") }}</span>
         </label>
         {% endfor %}
       </div>
       {% else %}
-      <p style="color:#666;font-size:0.85rem;">Aucune bibliothèque trouvée.</p>
+      <p style="color:#666;font-size:0.85rem;">{{ t("tools.no_library") }}</p>
       {% endif %}
     </div>
 
     <!-- Services -->
     <div class="tools-section">
-      <div class="tools-section-label">Services streaming (CA)</div>
+      <div class="tools-section-label">{{ t("tools.streaming_services") }}</div>
       <div class="provider-grid">
         {% for pid, name in providers.items() %}
         <label class="provider-card">
@@ -303,7 +287,7 @@
 
     <!-- Actions -->
     <div class="tools-actions">
-      <button class="btn-run" id="btn-run">▶ Lancer</button>
+      <button class="btn-run" id="btn-run">{{ t("tools.run_btn") }}</button>
       <span id="run-status" style="font-size:0.82rem;color:#aaa;"></span>
     </div>
 
@@ -313,107 +297,102 @@
         <div class="progress-bar-fill" id="progress-fill" style="width:0%"></div>
       </div>
       <div class="progress-stats">
-        <span><b id="stat-processed">0</b> / <b id="stat-total">0</b> traités</span>
-        <span>✅ <b id="stat-labeled">0</b> labellisés</span>
-        <span>🔒 <b id="stat-already-labeled">0</b> déjà étiquetés</span>
-        <span>⏭ <b id="stat-skipped">0</b> sans ID</span>
-        <span>❌ <b id="stat-errors">0</b> erreurs</span>
+        <span>{{ t("tools.streaming_stat_processed", processed='<b id="stat-processed">0</b>', total='<b id="stat-total">0</b>') | safe }}</span>
+        <span>✅ <b id="stat-labeled">0</b> {{ t("tools.streaming_stat_labeled") }}</span>
+        <span>🔒 <b id="stat-already-labeled">0</b> {{ t("tools.streaming_stat_already") }}</span>
+        <span>⏭ <b id="stat-skipped">0</b> {{ t("tools.streaming_stat_skipped") }}</span>
+        <span>❌ <b id="stat-errors">0</b> {{ t("tools.stat_errors") }}</span>
       </div>
       <div class="log-box" id="log-box"></div>
     </div>
 
     {% elif active_tool == 'rename' %}
     <!-- ======================== RENAME SCENE ======================== -->
-    <div class="tools-title">✏️ Rename Scene</div>
+    <div class="tools-title">{{ t("tools.nav_rename") }}</div>
     <p style="color:#aaa;font-size:0.85rem;margin-bottom:1.25rem;">
-      Renomme les fichiers vidéo en nomenclature scène. Détecte automatiquement la résolution,
-      le codec, le service streaming (via TMDB + JustWatch) et la langue audio.
+      {{ t("tools.rename_desc") }}
     </p>
 
     {% if not mediainfo_available %}
     <div class="mediainfo-warn">
-      ⚠️ <strong>MediaInfo non disponible</strong> — le package <code>pymediainfo</code> est installé
-      mais la librairie système <code>mediainfo</code> est introuvable. Rebuild l'image Docker pour l'activer.
+      {{ t("tools.mediainfo_missing") | safe }}
     </div>
     {% endif %}
 
     <!-- Chemin + filtre -->
     <div class="tools-section">
-      <div class="tools-section-label">Chemin (fichier ou dossier)</div>
+      <div class="tools-section-label">{{ t("tools.path_label") }}</div>
       <input type="text" id="rename-path" class="path-input"
-             placeholder="Ex: /mnt/user/Plex/Films ou /mnt/user/Plex/Films/MonFilm.mkv"
+             placeholder="{{ t('tools.rename_path_placeholder') }}"
              style="margin-bottom:0.4rem;">
       <div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.4rem;">
         <div style="flex:1;">
-          <div class="tools-section-label" style="margin-bottom:0.2rem;">Filtre nom de fichier (optionnel)</div>
+          <div class="tools-section-label" style="margin-bottom:0.2rem;">{{ t("tools.rename_filter_label") }}</div>
           <input type="text" id="rename-filter" class="path-input"
-                 placeholder="Ex: Lara Croft — traite uniquement les fichiers dont le nom contient ce texte">
+                 placeholder="{{ t('tools.rename_filter_placeholder') }}">
         </div>
       </div>
     </div>
 
     <!-- Options -->
     <div class="tools-section">
-      <div class="tools-section-label">Options</div>
+      <div class="tools-section-label">{{ t("tools.options") }}</div>
       <div class="opts-grid">
         <label class="opt-card">
           <input type="checkbox" id="opt-dryrun" checked>
-          <span>Dry-run (simulation)</span>
+          <span>{{ t("tools.rename_opt_dryrun") }}</span>
         </label>
         <label class="opt-card">
           <input type="checkbox" id="opt-recursive">
-          <span>Récursif</span>
+          <span>{{ t("tools.rename_opt_recursive") }}</span>
         </label>
         <label class="opt-card">
           <input type="checkbox" id="opt-nojw">
-          <span>Sans JustWatch</span>
+          <span>{{ t("tools.rename_opt_nojw") }}</span>
         </label>
         <label class="opt-card">
           <input type="checkbox" id="opt-reprocess">
-          <span>Reprocess (points→espaces)</span>
+          <span>{{ t("tools.rename_opt_reprocess") }}</span>
         </label>
         <label class="opt-card">
           <input type="checkbox" id="opt-force">
-          <span>Force (depuis métadonnées)</span>
+          <span>{{ t("tools.rename_opt_force") }}</span>
         </label>
         <label class="opt-card"{% if not ffmpeg_available %} style="opacity:0.5;"{% endif %}>
           <input type="checkbox" id="opt-validate"{% if not ffmpeg_available %} disabled{% endif %}>
-          <span>Valider intégrité (décodage complet)</span>
+          <span>{{ t("tools.rename_opt_validate") }}</span>
         </label>
       </div>
       {% if not ffmpeg_available %}
       <p style="color:#f88;font-size:0.78rem;margin-top:0.5rem;">
-        ⚠️ <code>ffmpeg</code> introuvable — validation d'intégrité indisponible.
+        {{ t("tools.rename_ffmpeg_missing") | safe }}
       </p>
       {% else %}
       <p style="color:#666;font-size:0.75rem;margin-top:0.4rem;">
-        Décode le fichier en entier pour détecter la corruption en milieu de fichier (plus lent qu'une simple lecture d'en-tête).
+        {{ t("tools.rename_validate_hint") }}
       </p>
       {% endif %}
     </div>
 
     <!-- Tri automatique -->
     <div class="tools-section">
-      <div class="tools-section-label">Tri automatique (optionnel)</div>
+      <div class="tools-section-label">{{ t("tools.rename_sort_label") }}</div>
       <input type="text" id="opt-output-dir" class="path-input"
-             placeholder="Ex: /mnt/user/Plex/Trié — active le tri en 4 dossiers au lieu du renommage sur place">
+             placeholder="{{ t('tools.rename_sort_placeholder') }}">
       <p style="color:#888;font-size:0.78rem;margin-top:0.4rem;">
-        Si rempli, chaque fichier est <strong>déplacé</strong> (pas copié) vers
-        <code>Renommés/Titre (Année)/</code>, <code>Non_Identifiés/</code>, <code>Corrompus/</code> ou
-        <code>Non_Renommés/</code> selon son statut, au lieu d'être renommé sur place.
-        « Corrompus » nécessite l'option Valider intégrité ci-dessus.
+        {{ t("tools.rename_sort_hint") | safe }}
       </p>
     </div>
 
     <!-- Overrides (collapsible) -->
     <div class="tools-section">
-      <button class="collapsible-toggle" id="toggle-overrides">▶ Overrides optionnels</button>
+      <button class="collapsible-toggle" id="toggle-overrides">▶ {{ t("tools.rename_overrides") }}</button>
       <div id="overrides-panel" style="display:none;">
         <div class="overrides-grid">
           <div class="override-field">
-            <label>Service</label>
+            <label>{{ t("tools.rename_ov_service") }}</label>
             <select id="ov-service">
-              <option value="">— auto —</option>
+              <option value="">{{ t("tools.rename_ov_auto") }}</option>
               <option>NF</option><option>AMZN</option><option>DSNP</option>
               <option>ATVP</option><option>MAX</option><option>CRAV</option>
               <option>PMTP</option><option>CR</option><option>GEM</option>
@@ -421,24 +400,24 @@
             </select>
           </div>
           <div class="override-field">
-            <label>Source</label>
+            <label>{{ t("tools.rename_ov_source") }}</label>
             <select id="ov-source">
-              <option value="">— auto —</option>
+              <option value="">{{ t("tools.rename_ov_auto") }}</option>
               <option>WEB-DL</option><option>WEBRip</option>
               <option>BluRay.REMUX</option><option>DVDRip</option><option>BDRip</option>
             </select>
           </div>
           <div class="override-field">
-            <label>Pays JustWatch</label>
+            <label>{{ t("tools.rename_ov_country") }}</label>
             <input type="text" id="ov-country" placeholder="CA" maxlength="2" style="text-transform:uppercase;">
           </div>
           <div class="override-field">
-            <label>Tag team</label>
-            <input type="text" id="ov-team" placeholder="Ex: MKQC">
+            <label>{{ t("tools.rename_ov_team") }}</label>
+            <input type="text" id="ov-team" placeholder="{{ t('tools.rename_ov_team_placeholder') }}">
           </div>
           <div class="override-field">
             <label>TMDB ID</label>
-            <input type="number" id="ov-tmdbid" placeholder="Optionnel">
+            <input type="number" id="ov-tmdbid" placeholder="{{ t('tools.optional') }}">
           </div>
         </div>
       </div>
@@ -446,7 +425,7 @@
 
     <!-- Actions -->
     <div class="tools-actions">
-      <button class="btn-run" id="btn-rename">▶ Lancer</button>
+      <button class="btn-run" id="btn-rename">{{ t("tools.run_btn") }}</button>
       <span id="rename-status-txt" style="font-size:0.82rem;color:#aaa;"></span>
     </div>
 
@@ -456,41 +435,41 @@
         <div class="progress-bar-fill" id="rename-progress-fill" style="width:0%"></div>
       </div>
       <div class="progress-stats">
-        <span><b id="rn-processed">0</b> / <b id="rn-total">0</b> traités</span>
-        <span>✏️ <b id="rn-renamed">0</b> renommés</span>
-        <span>✅ <b id="rn-ok">0</b> déjà OK</span>
-        <span>❓ <b id="rn-unidentified">0</b> non identifiés</span>
-        <span>📦 <b id="rn-corrupted">0</b> corrompus</span>
-        <span>❌ <b id="rn-errors">0</b> erreurs</span>
+        <span>{{ t("tools.stat_processed", processed='<b id="rn-processed">0</b>', total='<b id="rn-total">0</b>') | safe }}</span>
+        <span>✏️ <b id="rn-renamed">0</b> {{ t("tools.rename_stat_renamed") }}</span>
+        <span>✅ <b id="rn-ok">0</b> {{ t("tools.rename_stat_ok") }}</span>
+        <span>❓ <b id="rn-unidentified">0</b> {{ t("tools.rename_stat_unidentified") }}</span>
+        <span>📦 <b id="rn-corrupted">0</b> {{ t("tools.rename_stat_corrupted") }}</span>
+        <span>❌ <b id="rn-errors">0</b> {{ t("tools.stat_errors") }}</span>
       </div>
       <div class="log-box" id="rename-log-box"></div>
     </div>
 
     {% elif active_tool == 'multi_audio' %}
     <!-- ======================== MULTI AUDIO MERGER ======================== -->
-    <div class="tools-title">🎵 Multi Audio Merger</div>
+    <div class="tools-title">{{ t("tools.nav_multi_audio") }}</div>
     <p style="color:#aaa;font-size:0.85rem;margin-bottom:1.25rem;">
-      Fusionne des MKV en plusieurs langues en un seul fichier multi-audio via <code>alass</code> + <code>ffmpeg</code>.
-      Les originaux sont déplacés dans <code>originals/</code>.
+      {{ t("tools.ma_desc") | safe }}
     </p>
+    <p style="color:#888;font-size:0.8rem;margin:0 0 1rem;">{{ t("tools.ma_speed_tip") | safe }}</p>
 
     {% if multi_audio_deps %}
     <div style="background:#3a1a1a;border:1px solid #f44;border-radius:6px;padding:0.75rem 1rem;color:#f88;margin-bottom:1rem;font-size:0.85rem;">
-      ❌ Dépendances manquantes : <strong>{{ multi_audio_deps | join(', ') }}</strong> — rebuild l'image Docker.
+      {{ t('tools.ma_missing_deps', deps=multi_audio_deps | join(', ')) | safe }}
     </div>
     {% endif %}
 
     <!-- Toggle mode -->
     <div class="tools-section">
-      <div class="tools-section-label">Mode</div>
+      <div class="tools-section-label">{{ t("tools.ma_mode") }}</div>
       <div style="display:flex;gap:0.5rem;">
         <button id="da-mode-auto" onclick="daSetMode('auto')"
           style="padding:0.4rem 1rem;border-radius:6px;border:2px solid #e5a00d;background:#e5a00d;color:#000;font-weight:600;font-size:0.82rem;cursor:pointer;">
-          📂 Auto (dossier)
+          {{ t("tools.ma_mode_auto") }}
         </button>
         <button id="da-mode-manual" onclick="daSetMode('manual')"
           style="padding:0.4rem 1rem;border-radius:6px;border:2px solid #444;background:transparent;color:#aaa;font-weight:600;font-size:0.82rem;cursor:pointer;">
-          🎯 Manuel (2 fichiers)
+          {{ t("tools.ma_mode_manual") }}
         </button>
       </div>
     </div>
@@ -498,59 +477,72 @@
     <!-- Champs AUTO -->
     <div id="da-auto-fields">
       <div class="tools-section">
-        <div class="tools-section-label">Dossier contenant les MKV</div>
+        <div class="tools-section-label">{{ t("tools.ma_folder_label") }}</div>
         <input type="text" id="da-path" class="path-input"
-               placeholder="Ex: /mnt/user/Plex/Films/Avatar">
+               placeholder="{{ t('tools.ma_folder_placeholder') }}">
       </div>
       <details style="margin-bottom:1rem;">
-        <summary style="cursor:pointer;font-size:0.78rem;color:#888;">ℹ️ Conventions de nommage attendues</summary>
+        <summary style="cursor:pointer;font-size:0.78rem;color:#888;">{{ t("tools.ma_naming_title") }}</summary>
         <div style="background:#1e1e30;border:1px solid #333;border-radius:6px;padding:0.6rem 0.9rem;margin-top:0.4rem;font-size:0.78rem;color:#ccc;font-family:monospace;line-height:1.8;">
-          Films : <span style="color:#e5a00d;">Title {edition-English}.mkv</span> + <span style="color:#e5a00d;">Title {edition-Français}.mkv</span><br>
-          Séries : <span style="color:#e5a00d;">Show S01E01 {edition-English}.mkv</span> + idem FR<br>
-          Aussi : <code>.eng.</code> / <code>.fre.</code> / <code>.french.</code>
+          {{ t("tools.ma_naming_movies") }} <span style="color:#e5a00d;">Title {edition-English}.mkv</span> + <span style="color:#e5a00d;">Title {edition-Français}.mkv</span><br>
+          {{ t("tools.ma_naming_shows") }} <span style="color:#e5a00d;">Show S01E01 {edition-English}.mkv</span> + {{ t("tools.ma_naming_same_fr") }}<br>
+          {{ t("tools.ma_naming_also") }} <code>.eng.</code> / <code>.fre.</code> / <code>.french.</code>
         </div>
       </details>
       <div class="tools-section">
-        <div class="tools-section-label">Options</div>
+        <div class="tools-section-label">{{ t("tools.options") }}</div>
         <div class="opts-grid">
-          <label class="opt-card"><input type="checkbox" id="da-dryrun" checked><span>Dry-run (simulation)</span></label>
-          <label class="opt-card"><input type="checkbox" id="da-recursive"><span>Récursif (sous-dossiers)</span></label>
+          <label class="opt-card"><input type="checkbox" id="da-dryrun" checked><span>{{ t("tools.rename_opt_dryrun") }}</span></label>
+          <label class="opt-card"><input type="checkbox" id="da-recursive"><span>{{ t("tools.ma_recursive") }}</span></label>
+          <label class="opt-card" title="{{ t('tools.ma_mark_custom_hint') }}"><input type="checkbox" id="da-custom" checked><span>{{ t("tools.ma_mark_custom") }}</span></label>
         </div>
       </div>
+      <div class="tools-section">
+        <div class="tools-section-label">{{ t("tools.ma_main_lang") }}</div>
+        <select id="da-ref-lang" class="path-input" style="max-width:320px;">
+          <option value="">{{ t("tools.ma_main_lang_auto") }}</option>
+          <option value="fr">Français</option>
+          <option value="en">English</option>
+          <option value="de">Deutsch</option>
+          <option value="es">Español</option>
+          <option value="it">Italiano</option>
+          <option value="pt">Português</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="zh">中文</option>
+        </select>
+        <p style="color:#888;font-size:0.75rem;margin:0.35rem 0 0;">{{ t("tools.ma_main_lang_hint") }}</p>
+      </div>
       <details style="margin-bottom:1rem;">
-        <summary style="cursor:pointer;font-size:0.78rem;color:#888;">⚙️ Sync avancé (séries doublées / intros différentes)</summary>
+        <summary style="cursor:pointer;font-size:0.78rem;color:#888;">{{ t("tools.ma_advanced") }}</summary>
         <div style="background:#1e1e30;border:1px solid #333;border-radius:6px;padding:0.75rem 1rem;margin-top:0.4rem;">
           <p style="color:#888;font-size:0.78rem;margin:0 0 0.75rem;">
-            Si une version a une intro ou un pré-roll absent de l'autre (ex: carton réseau, "previously on…"),
-            la détection automatique de l'offset initial échoue. Entre l'offset mesuré dans Audition pour un premier épisode —
-            le xcorr utilisera cette valeur comme point de départ et calculera la dérive de vitesse automatiquement.
-            Les variations épisode-à-épisode (recap de durée variable) sont couvertes par la plage de recherche ±45s.
+            {{ t("tools.ma_advanced_desc") }}
           </p>
           <div class="override-field" style="max-width:280px;">
-            <label>Offset initial connu (ms) <span style="color:#666;font-size:0.75rem;">— optionnel, 0 = détection auto</span></label>
-            <input type="number" id="da-hint-offset" placeholder="Ex: 23800" step="1" value="0">
+            <label>{{ t("tools.ma_hint_offset") }} <span style="color:#666;font-size:0.75rem;">{{ t("tools.ma_hint_offset_note") }}</span></label>
+            <input type="number" id="da-hint-offset" placeholder="{{ t('tools.ma_example_placeholder', value='23800') }}" step="1" value="0">
           </div>
 
           <div style="margin-top:1rem;padding-top:0.75rem;border-top:1px solid #2a2a3e;">
             <p style="color:#888;font-size:0.78rem;margin:0 0 0.6rem;">
-              <strong style="color:#aaa;">Calcul automatique de la vitesse</strong> — note la position dans chaque fichier
-              au même moment (son de référence). Plusieurs points = meilleure précision (moindres carrés).
+              {{ t("tools.ma_speed_calc") | safe }}
             </p>
             <div id="da-ref-points" style="display:flex;flex-direction:column;gap:0.4rem;margin-bottom:0.5rem;"></div>
             <div style="display:flex;align-items:center;gap:1rem;">
-              <button type="button" id="da-add-ref" style="background:#252540;border:1px solid #444;color:#aaa;padding:0.2rem 0.6rem;border-radius:4px;font-size:0.8rem;cursor:pointer;">+ Ajouter un repère</button>
+              <button type="button" id="da-add-ref" style="background:#252540;border:1px solid #444;color:#aaa;padding:0.2rem 0.6rem;border-radius:4px;font-size:0.8rem;cursor:pointer;">{{ t("tools.ma_add_ref") }}</button>
               <span style="font-size:0.78rem;color:#666;">→ atempo = </span>
               <span id="da-calc-atempo" style="font-family:monospace;font-size:0.88rem;color:#e5a00d;font-weight:600;">—</span>
               <span id="da-calc-npts" style="font-size:0.72rem;color:#555;"></span>
             </div>
             <p style="color:#555;font-size:0.72rem;margin:0.4rem 0 0;">
-              Formule&nbsp;: <code style="color:#777;">(t_EN − offset_s) / (t_FR − offset_s)</code> par point, puis moyenne pondérée (moindres carrés).
+              {{ t("tools.ma_formula") | safe }}
             </p>
           </div>
 
           <div class="override-field" style="max-width:280px;margin-top:0.75rem;">
-            <label>Vitesse (atempo) <span style="color:#666;font-size:0.75rem;">— auto-calculée ci-dessus, ou saisie manuelle (0 = xcorr auto)</span></label>
-            <input type="number" id="da-hint-atempo" placeholder="Ex: 1.05658" step="0.00001" min="0.9" max="1.1" value="0">
+            <label>{{ t("tools.ma_atempo") }} <span style="color:#666;font-size:0.75rem;">{{ t("tools.ma_atempo_note") }}</span></label>
+            <input type="number" id="da-hint-atempo" placeholder="{{ t('tools.ma_example_placeholder', value='1.05658') }}" step="0.00001" min="0.9" max="1.1" value="0">
           </div>
         </div>
       </details>
@@ -559,73 +551,79 @@
     <!-- Champs MANUEL -->
     <div id="da-manual-fields" style="display:none;">
       <div class="tools-section">
-        <div class="tools-section-label">Fichier référence — fournit la vidéo + audio principal</div>
+        <div class="tools-section-label">{{ t("tools.ma_ref_file") }}</div>
         <div style="display:flex;gap:0.5rem;align-items:center;">
           <input type="text" id="da-file-ref" class="path-input"
-                 placeholder="Ex: /mnt/user/Plex/Films/André the Giant.mkv">
+                 placeholder="{{ t('tools.ma_ref_placeholder') }}">
           <select id="da-lang-ref" style="flex-shrink:0;width:160px;background:#1e1e30;border:1px solid #444;border-radius:6px;padding:0.45rem 0.6rem;color:#ccc;font-size:0.82rem;">
-            <option value="">Langue auto</option>
-            <option value="en">EN — Anglais</option>
-            <option value="fr">FR — Français</option>
-            <option value="de">DE — Allemand</option>
-            <option value="es">ES — Espagnol</option>
-            <option value="it">IT — Italien</option>
-            <option value="pt">PT — Portugais</option>
-            <option value="ja">JA — Japonais</option>
-            <option value="ko">KO — Coréen</option>
-            <option value="zh">ZH — Chinois</option>
+            <option value="">{{ t("tools.lang_auto") }}</option>
+            <option value="en">{{ t("tools.lang_en") }}</option>
+            <option value="fr">{{ t("tools.lang_fr") }}</option>
+            <option value="de">{{ t("tools.lang_de") }}</option>
+            <option value="es">{{ t("tools.lang_es") }}</option>
+            <option value="it">{{ t("tools.lang_it") }}</option>
+            <option value="pt">{{ t("tools.lang_pt") }}</option>
+            <option value="ja">{{ t("tools.lang_ja") }}</option>
+            <option value="ko">{{ t("tools.lang_ko") }}</option>
+            <option value="zh">{{ t("tools.lang_zh") }}</option>
           </select>
         </div>
       </div>
       <div class="tools-section">
-        <div class="tools-section-label">Fichier secondaire — seulement l'audio est extrait</div>
+        <div class="tools-section-label">{{ t("tools.ma_sec_file") }}</div>
         <div style="display:flex;gap:0.5rem;align-items:center;">
           <input type="text" id="da-file-sec" class="path-input"
-                 placeholder="Ex: /mnt/user/Plex/Films/Andre le geant.mkv">
+                 placeholder="{{ t('tools.ma_sec_placeholder') }}">
           <select id="da-lang-sec" style="flex-shrink:0;width:160px;background:#1e1e30;border:1px solid #444;border-radius:6px;padding:0.45rem 0.6rem;color:#ccc;font-size:0.82rem;">
-            <option value="">Langue auto</option>
-            <option value="en">EN — Anglais</option>
-            <option value="fr">FR — Français</option>
-            <option value="de">DE — Allemand</option>
-            <option value="es">ES — Espagnol</option>
-            <option value="it">IT — Italien</option>
-            <option value="pt">PT — Portugais</option>
-            <option value="ja">JA — Japonais</option>
-            <option value="ko">KO — Coréen</option>
-            <option value="zh">ZH — Chinois</option>
+            <option value="">{{ t("tools.lang_auto") }}</option>
+            <option value="en">{{ t("tools.lang_en") }}</option>
+            <option value="fr">{{ t("tools.lang_fr") }}</option>
+            <option value="de">{{ t("tools.lang_de") }}</option>
+            <option value="es">{{ t("tools.lang_es") }}</option>
+            <option value="it">{{ t("tools.lang_it") }}</option>
+            <option value="pt">{{ t("tools.lang_pt") }}</option>
+            <option value="ja">{{ t("tools.lang_ja") }}</option>
+            <option value="ko">{{ t("tools.lang_ko") }}</option>
+            <option value="zh">{{ t("tools.lang_zh") }}</option>
           </select>
         </div>
       </div>
+      <div class="tools-section" id="da-sec-tracks-section">
+        <div class="tools-section-label">{{ t("tools.ma_sec_tracks") }}</div>
+        <p style="color:#888;font-size:0.78rem;margin:0 0 0.5rem;">{{ t("tools.ma_sec_tracks_hint") }}</p>
+        <button type="button" class="collapsible-toggle" id="da-load-tracks">{{ t("tools.ma_load_tracks") }}</button>
+        <div id="da-sec-tracks" style="display:flex;flex-direction:column;gap:0.3rem;margin-top:0.5rem;"></div>
+      </div>
       <div class="tools-section">
-        <div class="tools-section-label">Options</div>
+        <div class="tools-section-label">{{ t("tools.options") }}</div>
         <div class="opts-grid">
-          <label class="opt-card"><input type="checkbox" id="da-dryrun-manual" checked><span>Dry-run (simulation)</span></label>
+          <label class="opt-card"><input type="checkbox" id="da-dryrun-manual" checked><span>{{ t("tools.rename_opt_dryrun") }}</span></label>
+          <label class="opt-card" title="{{ t('tools.ma_mark_custom_hint') }}"><input type="checkbox" id="da-custom-manual" checked><span>{{ t("tools.ma_mark_custom") }}</span></label>
         </div>
       </div>
 
       <!-- Correction segmentée (optionnel) -->
       <div class="tools-section">
-        <button class="collapsible-toggle" id="toggle-segmented">▶ Correction segmentée (points Audition)</button>
+        <button class="collapsible-toggle" id="toggle-segmented">▶ {{ t("tools.ma_segmented") }}</button>
         <div id="segmented-panel" style="display:none;">
           <p style="color:#888;font-size:0.78rem;margin:0 0 0.75rem;">
-            Si la vitesse n'est pas constante dans le film, entre des points de sync mesurés dans Audition
-            (timecode du fichier fusionné précédent). Laisse vide pour utiliser la correction automatique.
+            {{ t("tools.ma_segmented_desc") }}
           </p>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin-bottom:0.75rem;">
             <div class="override-field">
-              <label>Offset précédent (ms)</label>
-              <input type="number" id="da-prev-offset" placeholder="Ex: 5650" step="1">
+              <label>{{ t("tools.ma_prev_offset") }}</label>
+              <input type="number" id="da-prev-offset" placeholder="{{ t('tools.ma_example_placeholder', value='5650') }}" step="1">
             </div>
             <div class="override-field">
-              <label>Vitesse précédente (ex: 1.00125)</label>
-              <input type="number" id="da-prev-speed" placeholder="Ex: 1.00125" step="0.00001">
+              <label>{{ t("tools.ma_prev_speed") }}</label>
+              <input type="number" id="da-prev-speed" placeholder="{{ t('tools.ma_example_placeholder', value='1.00125') }}" step="0.00001">
             </div>
           </div>
-          <div class="tools-section-label" style="margin-bottom:0.4rem;">Points de synchronisation</div>
+          <div class="tools-section-label" style="margin-bottom:0.4rem;">{{ t("tools.ma_sync_points") }}</div>
           <div id="sync-points-list" style="display:flex;flex-direction:column;gap:0.4rem;margin-bottom:0.5rem;"></div>
           <button onclick="daAddSyncPoint()"
             style="background:transparent;border:1px dashed #555;border-radius:6px;padding:0.35rem 0.75rem;color:#888;font-size:0.78rem;cursor:pointer;">
-            + Ajouter un point
+            {{ t("tools.ma_add_point") }}
           </button>
         </div>
       </div>
@@ -633,9 +631,9 @@
 
     <!-- Actions -->
     <div class="tools-actions">
-      <button class="btn-run" id="btn-da"{% if multi_audio_deps %} disabled{% endif %}>▶ Lancer</button>
+      <button class="btn-run" id="btn-da"{% if multi_audio_deps %} disabled{% endif %}>{{ t("tools.run_btn") }}</button>
       <span id="da-status-txt" style="font-size:0.82rem;color:#aaa;">
-        {%- if multi_audio_deps -%}⚠️ Rebuild requis — {{ multi_audio_deps | join(', ') }}{%- endif -%}
+        {%- if multi_audio_deps -%}{{ t('tools.ma_rebuild_required', deps=multi_audio_deps | join(', ')) }}{%- endif -%}
       </span>
     </div>
 
@@ -645,35 +643,34 @@
         <div class="progress-bar-fill" id="da-progress-fill" style="width:0%"></div>
       </div>
       <div class="progress-stats">
-        <span><b id="da-processed">0</b> / <b id="da-total">0</b> paires</span>
-        <span>✅ <b id="da-success">0</b> réussies</span>
-        <span>❌ <b id="da-failed">0</b> échouées</span>
+        <span>{{ t("tools.ma_stat_pairs", processed='<b id="da-processed">0</b>', total='<b id="da-total">0</b>') | safe }}</span>
+        <span>✅ <b id="da-success">0</b> {{ t("tools.ma_stat_success") }}</span>
+        <span>❌ <b id="da-failed">0</b> {{ t("tools.ma_stat_failed") }}</span>
       </div>
       <div class="log-box" id="da-log-box"></div>
     </div>
 
     {% elif active_tool == 'spotify' %}
     <!-- ======================== TÉLÉCHARGEMENT SPOTIFY ======================== -->
-    <div class="tools-title">🎧 Téléchargement Spotify</div>
+    <div class="tools-title">{{ t("tools.nav_spotify") }}</div>
     <p style="color:#aaa;font-size:0.85rem;margin-bottom:1.25rem;">
-      Colle un ou plusieurs liens Spotify (piste, album, playlist) à télécharger vers ta
-      bibliothèque musicale, organisés au format Plex (Artiste/Album/NN - Titre). Basé sur <code>spotdl</code>.
+      {{ t("tools.spotify_desc") | safe }}
     </p>
 
     {% if not spotdl_available %}
     <div class="mediainfo-warn">
-      ⚠️ <strong>spotdl non disponible</strong> — rebuild l'image Docker pour l'activer.
+      {{ t("tools.spotify_unavailable") | safe }}
     </div>
     {% endif %}
 
     {% if not spotify_output_dir %}
     <div class="mediainfo-warn">
-      ⚠️ Dossier de destination non configuré. Renseigne-le dans <a href="{{ url_for('config.config_page') }}#card-spotify">Config &gt; Téléchargement Spotify</a>.
+      {{ t("tools.spotify_no_output", link='<a href="' ~ url_for('config.config_page') ~ '#card-spotify">' ~ t("tools.spotify_config_link") ~ '</a>') | safe }}
     </div>
     {% endif %}
 
     <div class="tools-section">
-      <div class="tools-section-label">Lien(s) Spotify (un par ligne)</div>
+      <div class="tools-section-label">{{ t("tools.spotify_urls_label") }}</div>
       <textarea id="spotify-urls" class="path-input" rows="5" spellcheck="false"
                 placeholder="https://open.spotify.com/playlist/...&#10;https://open.spotify.com/track/...&#10;https://open.spotify.com/album/..."
                 style="width:100%;font-family:monospace;font-size:.85rem;resize:vertical;"></textarea>
@@ -682,13 +679,13 @@
     <div class="tools-section">
       <label class="opt-card" style="max-width:16rem;">
         <input type="checkbox" id="opt-spotify-dryrun">
-        <span>Dry-run (affiche les commandes sans télécharger)</span>
+        <span>{{ t("tools.spotify_dryrun") }}</span>
       </label>
     </div>
 
     <!-- Actions -->
     <div class="tools-actions">
-      <button class="btn-run" id="btn-spotify"{% if not spotdl_available or not spotify_output_dir %} disabled{% endif %}>▶ Lancer</button>
+      <button class="btn-run" id="btn-spotify"{% if not spotdl_available or not spotify_output_dir %} disabled{% endif %}>{{ t("tools.run_btn") }}</button>
       <span id="spotify-status-txt" style="font-size:0.82rem;color:#aaa;"></span>
     </div>
 
@@ -698,11 +695,97 @@
         <div class="progress-bar-fill" id="spotify-progress-fill" style="width:0%"></div>
       </div>
       <div class="progress-stats">
-        <span><b id="sp-processed">0</b> / <b id="sp-total">0</b> playlists</span>
-        <span>✅ <b id="sp-success">0</b> réussies</span>
-        <span>❌ <b id="sp-failed">0</b> échouées</span>
+        <span>{{ t("tools.spotify_stat_playlists", processed='<b id="sp-processed">0</b>', total='<b id="sp-total">0</b>') | safe }}</span>
+        <span>✅ <b id="sp-success">0</b> {{ t("tools.ma_stat_success") }}</span>
+        <span>❌ <b id="sp-failed">0</b> {{ t("tools.ma_stat_failed") }}</span>
       </div>
       <div class="log-box" id="spotify-log-box"></div>
+    </div>
+
+    {% elif active_tool == 'music_codec' %}
+    <!-- ======================== CODEC MUSIQUE ======================== -->
+    <div class="tools-title">{{ t("tools.nav_music_codec") }}</div>
+    <p style="color:#aaa;font-size:0.85rem;margin-bottom:1.5rem;">
+      {{ t("tools.mc_desc") | safe }}
+    </p>
+
+    {% if error %}
+    <div style="background:#3a1a1a;border:1px solid #f44;border-radius:6px;padding:0.75rem 1rem;color:#f88;margin-bottom:1rem;font-size:0.85rem;">
+      ❌ {{ error }}
+    </div>
+    {% endif %}
+
+    <!-- Bibliothèque -->
+    <div class="tools-section">
+      <div class="tools-section-label">{{ t("tools.mc_library") }}</div>
+      {% if music_libraries %}
+      <div class="lib-grid" id="music-lib-grid">
+        {% for lib in music_libraries %}
+        <label class="lib-card">
+          <input type="radio" name="music-lib" class="music-lib-check" value="{{ lib.name }}" {% if loop.first %}checked{% endif %}>
+          <span>{{ lib.name }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p style="color:#666;font-size:0.85rem;">{{ t("tools.mc_no_library") }}</p>
+      {% endif %}
+    </div>
+
+    <!-- Actions -->
+    <div class="tools-actions">
+      <button class="btn-run" id="btn-music-codec">{{ t("tools.run_btn") }}</button>
+      <span id="music-codec-status-txt" style="font-size:0.82rem;color:#aaa;"></span>
+    </div>
+
+    <!-- Progression -->
+    <div id="music-codec-progress-section" style="display:none;">
+      <div class="progress-bar-wrap">
+        <div class="progress-bar-fill" id="music-codec-progress-fill" style="width:0%"></div>
+      </div>
+      <div class="progress-stats">
+        <span>{{ t("tools.mc_stat_albums", processed='<b id="mc-processed">0</b>', total='<b id="mc-total">0</b>') | safe }}</span>
+        <span>✅ <b id="mc-labeled">0</b> {{ t("tools.mc_stat_updated") }}</span>
+        <span>🔒 <b id="mc-unchanged">0</b> {{ t("tools.mc_stat_unchanged") }}</span>
+        <span>❌ <b id="mc-errors">0</b> {{ t("tools.stat_errors") }}</span>
+      </div>
+      <div class="log-box" id="music-codec-log-box"></div>
+    </div>
+
+    {% elif active_tool == 'language_fix' %}
+    <!-- ======================== CORRECTION LANGUE ======================== -->
+    <div class="tools-title">{{ t("tools.nav_language_fix") }}</div>
+    <p style="color:#aaa;font-size:0.85rem;margin-bottom:1.25rem;">
+      {{ t("tools.lf_desc") | safe }}
+    </p>
+
+    <div class="tools-section">
+      <div class="tools-section-label">{{ t("tools.lf_search_label") }}</div>
+      <div style="display:flex;gap:0.5rem;">
+        <input type="search" id="lf-search-input" class="path-input" style="flex:1;"
+               placeholder="{{ t('tools.lf_search_placeholder') }}" autocomplete="off">
+        <select id="lf-search-type" style="width:auto;background:#1e1e30;border:1px solid #444;color:#fff;border-radius:6px;padding:0 0.5rem;">
+          <option value="">{{ t("tools.lf_type_all") }}</option>
+          <option value="movie">{{ t("playlist.filter_movies") }}</option>
+          <option value="show">{{ t("playlist.filter_shows") }}</option>
+        </select>
+        <button class="btn-run" id="lf-search-btn" style="padding:0.5rem 1rem;">{{ t("tools.lf_search_btn") }}</button>
+      </div>
+      <div id="lf-search-results" style="margin-top:0.6rem;"></div>
+    </div>
+
+    <div class="tools-section" id="lf-item-section" style="display:none;">
+      <div class="tools-section-label" id="lf-item-title"></div>
+      <div id="lf-parts"></div>
+      <div id="lf-item-status" style="font-size:0.82rem;color:#aaa;margin-top:0.5rem;"></div>
+    </div>
+
+    <div class="tools-section" id="lf-batch-section" style="display:none;">
+      <div class="tools-section-label" id="lf-batch-title"></div>
+      <div id="lf-batch-progress" style="font-size:0.82rem;color:#aaa;margin-bottom:0.5rem;"></div>
+      <div id="lf-batch-groups"></div>
+      <div id="lf-batch-actions" style="margin-top:0.6rem;display:flex;gap:0.5rem;align-items:center;"></div>
+      <div id="lf-batch-errors" style="margin-top:0.5rem;"></div>
     </div>
 
     {% endif %}
@@ -711,6 +794,18 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+// Textes communs aux outils
+const _T = {
+  done: {{ t("tools.status_done") | tojson }},
+  lost: {{ t("tools.status_connection_lost") | tojson }},
+  job_running: {{ t("tools.status_job_running") | tojson }},
+  starting: {{ t("tools.status_starting") | tojson }},
+  running: {{ t("tools.status_running") | tojson }},
+  select_library: {{ t("tools.select_library") | tojson }},
+  select_service: {{ t("tools.streaming_select_service") | tojson }},
+};
+</script>
 {% if active_tool == 'rename' %}
 <script>
 (function () {
@@ -719,7 +814,7 @@
     const panel = document.getElementById('overrides-panel');
     const open  = panel.style.display !== 'none';
     panel.style.display = open ? 'none' : 'block';
-    this.textContent = (open ? '▶' : '▼') + ' Overrides optionnels';
+    this.textContent = (open ? '▶' : '▼') + ' ' + {{ t("tools.rename_overrides") | tojson }};
   });
 
   const btnRename   = document.getElementById('btn-rename');
@@ -762,13 +857,13 @@
       else if (data.type === 'done') {
         es.close(); es = null;
         btnRename.disabled = false;
-        statusTxt.textContent = 'Terminé.';
+        statusTxt.textContent = _T.done;
       }
     };
     es.onerror = function () {
       es.close(); es = null;
       btnRename.disabled = false;
-      statusTxt.textContent = 'Connexion interrompue.';
+      statusTxt.textContent = _T.lost;
     };
   }
 
@@ -779,7 +874,7 @@
       if (data.running) {
         progressSec.style.display = 'block';
         btnRename.disabled = true;
-        statusTxt.textContent = 'Job en cours…';
+        statusTxt.textContent = _T.job_running;
         updateStats(data);
         data.log.forEach(appendLog);
         startStream();
@@ -788,7 +883,7 @@
 
   btnRename.addEventListener('click', function () {
     const path = document.getElementById('rename-path').value.trim();
-    if (!path) { statusTxt.textContent = 'Entre un chemin.'; return; }
+    if (!path) { statusTxt.textContent = {{ t("tools.enter_path") | tojson }}; return; }
 
     const country = (document.getElementById('ov-country').value.trim() || 'CA').toUpperCase();
 
@@ -796,7 +891,7 @@
     progressFill.style.width = '0%';
     progressSec.style.display = 'block';
     btnRename.disabled = true;
-    statusTxt.textContent = 'Démarrage…';
+    statusTxt.textContent = _T.starting;
 
     fetch('/tools/rename/run', {
       method: 'POST',
@@ -824,12 +919,12 @@
           statusTxt.textContent = '❌ ' + data.error;
           btnRename.disabled = false;
         } else {
-          statusTxt.textContent = 'En cours…';
+          statusTxt.textContent = _T.running;
           startStream();
         }
       })
       .catch(() => {
-        statusTxt.textContent = '❌ Erreur réseau';
+        statusTxt.textContent = '❌ ' + I18N.network_error;
         btnRename.disabled = false;
       });
   });
@@ -839,6 +934,89 @@
 {% if active_tool == 'multi_audio' %}
 <script>
 (function () {
+  const _MA = {
+    segmented: {{ t("tools.ma_segmented") | tojson }},
+    tc_label: {{ t("tools.ma_timecode_label") | tojson }},
+    ex: {{ t("tools.ma_example_placeholder") | tojson }},
+    ref_ph: {{ t("tools.ma_ref_placeholder_lang") | tojson }},
+    del: {{ t("tools.delete") | tojson }},
+    lsq: {{ t("tools.ma_pts_lsq") | tojson }},
+    two_files: {{ t("tools.ma_enter_two_files") | tojson }},
+    folder: {{ t("tools.enter_folder_path") | tojson }},
+    in_ref: {{ t("tools.ma_track_in_ref") | tojson }},
+    replace: {{ t("tools.ma_track_replace") | tojson }},
+    extra: {{ t("tools.ma_track_extra") | tojson }},
+    no_tracks: {{ t("tools.ma_no_audio_tracks") | tojson }},
+    tracks_err: {{ t("tools.ma_tracks_error") | tojson }},
+  };
+  // ── Pistes audio du fichier secondaire (mode manuel) ──────────────────
+  // null tant que la liste n'est pas chargée : le serveur choisit alors seul.
+  let daTracksLoaded = false;
+  function daLoadTracks() {
+    const box = document.getElementById('da-sec-tracks');
+    const fileRef = document.getElementById('da-file-ref').value.trim();
+    const fileSec = document.getElementById('da-file-sec').value.trim();
+    daTracksLoaded = false;
+    box.innerHTML = '';
+    if (!fileRef || !fileSec) return;
+    fetch('/tools/multi-audio/tracks', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        file_ref: fileRef, file_sec: fileSec,
+        lang_ref: document.getElementById('da-lang-ref').value || '',
+        lang_sec: document.getElementById('da-lang-sec').value || '',
+      }),
+    })
+      .then(r => r.json())
+      .then(data => {
+        if (data.error) { box.textContent = data.error; return; }
+        const tracks = data.tracks || [];
+        if (!tracks.length) { box.textContent = _MA.no_tracks; return; }
+        tracks.forEach(trk => {
+          const lab = document.createElement('label');
+          lab.className = 'opt-card';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.className = 'da-sec-track';
+          cb.value = trk.pos;
+          cb.checked = !!trk.selected;
+          const span = document.createElement('span');
+          const parts = ['#' + (trk.pos + 1), trk.key];
+          if (trk.name) parts.push('« ' + trk.name + ' »');
+          parts.push((trk.codec || '') + (trk.channels ? ' ' + trk.channels + 'ch' : ''));
+          if (trk.in_ref) parts.push('— ' + _MA.in_ref + (trk.ref_formats ? ' (' + trk.ref_formats + ')' : ''));
+          if (trk.extra) parts.push('— ' + _MA.extra);
+          span.textContent = parts.join(' · ');
+          lab.appendChild(cb);
+          lab.appendChild(span);
+          box.appendChild(lab);
+          if (trk.ref_ids && trk.ref_ids.length) {
+            // Langue déjà présente : remplacer la piste du principal ou garder les deux.
+            const rLab = document.createElement('label');
+            rLab.className = 'opt-card';
+            rLab.style.marginLeft = '1.75rem';
+            const rCb = document.createElement('input');
+            rCb.type = 'checkbox';
+            rCb.className = 'da-replace-track';
+            rCb.value = trk.pos;
+            rCb.checked = !!trk.suggest_replace;
+            const rSpan = document.createElement('span');
+            rSpan.textContent = i18nFmt(_MA.replace, { formats: trk.ref_formats });
+            rLab.appendChild(rCb);
+            rLab.appendChild(rSpan);
+            const sync = () => { rLab.style.display = cb.checked ? '' : 'none'; };
+            cb.addEventListener('change', sync);
+            sync();
+            box.appendChild(rLab);
+          }
+        });
+        daTracksLoaded = true;
+      })
+      .catch(() => { box.textContent = _MA.tracks_err; });
+  }
+  document.getElementById('da-load-tracks').addEventListener('click', daLoadTracks);
+  ['da-file-ref', 'da-file-sec', 'da-lang-ref', 'da-lang-sec'].forEach(id =>
+    document.getElementById(id).addEventListener('change', daLoadTracks));
   const btn        = document.getElementById('btn-da');
   const statusTxt  = document.getElementById('da-status-txt');
   const progressSec= document.getElementById('da-progress-section');
@@ -852,7 +1030,7 @@
     const panel = document.getElementById('segmented-panel');
     const open = panel.style.display !== 'none';
     panel.style.display = open ? 'none' : 'block';
-    this.textContent = (open ? '▶' : '▼') + ' Correction segmentée (points Audition)';
+    this.textContent = (open ? '▶' : '▼') + ' ' + _MA.segmented;
   });
 
   let syncPointCount = 0;
@@ -865,12 +1043,12 @@
     row.style.cssText = 'display:grid;grid-template-columns:1fr 1fr auto;gap:0.4rem;align-items:end;';
     row.innerHTML = `
       <div class="override-field">
-        <label>EN (HH:MM:SS.mmm ou secondes)</label>
-        <input type="text" id="sp-en-${id}" class="sp-en" placeholder="Ex: 49:02.076">
+        <label>${i18nFmt(_MA.tc_label, { lang: 'EN' })}</label>
+        <input type="text" id="sp-en-${id}" class="sp-en" placeholder="${i18nFmt(_MA.ex, { value: '49:02.076' })}">
       </div>
       <div class="override-field">
-        <label>FR (HH:MM:SS.mmm ou secondes)</label>
-        <input type="text" id="sp-fr-${id}" class="sp-fr" placeholder="Ex: 49:01.981">
+        <label>${i18nFmt(_MA.tc_label, { lang: 'FR' })}</label>
+        <input type="text" id="sp-fr-${id}" class="sp-fr" placeholder="${i18nFmt(_MA.ex, { value: '49:01.981' })}">
       </div>
       <button onclick="document.getElementById('sp-row-${id}').remove()"
         style="background:transparent;border:1px solid #555;border-radius:4px;padding:0.3rem 0.6rem;color:#888;cursor:pointer;font-size:0.82rem;margin-bottom:1px;">✕</button>
@@ -893,12 +1071,12 @@
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:0.5rem;align-items:center;';
     row.innerHTML = `
-      <input type="text" class="da-ref-fr" placeholder="FR ex: 09:54.873" value="${frVal||''}"
+      <input type="text" class="da-ref-fr" placeholder="${i18nFmt(_MA.ref_ph, { lang: 'FR', value: '09:54.873' })}" value="${frVal||''}"
         style="font-family:monospace;width:130px;background:#111;border:1px solid #333;color:#ccc;padding:0.25rem 0.4rem;border-radius:4px;font-size:0.82rem;">
       <span style="color:#555;font-size:0.8rem;">→</span>
-      <input type="text" class="da-ref-en" placeholder="EN ex: 10:22.396" value="${enVal||''}"
+      <input type="text" class="da-ref-en" placeholder="${i18nFmt(_MA.ref_ph, { lang: 'EN', value: '10:22.396' })}" value="${enVal||''}"
         style="font-family:monospace;width:130px;background:#111;border:1px solid #333;color:#ccc;padding:0.25rem 0.4rem;border-radius:4px;font-size:0.82rem;">
-      <button type="button" class="da-del-ref" style="background:none;border:none;color:#555;cursor:pointer;font-size:1rem;padding:0 0.2rem;" title="Supprimer">×</button>`;
+      <button type="button" class="da-del-ref" style="background:none;border:none;color:#555;cursor:pointer;font-size:1rem;padding:0 0.2rem;" title="${_MA.del}">×</button>`;
     row.querySelector('.da-del-ref').addEventListener('click', () => { row.remove(); daCalcAtempo(); });
     row.querySelectorAll('input').forEach(i => i.addEventListener('input', daCalcAtempo));
     container.appendChild(row);
@@ -928,7 +1106,7 @@
       display.textContent = '—'; display.style.color = '#e5a00d'; nPtsEl.textContent = ''; return;
     }
     const atempo = sumXY / sumXX;
-    nPtsEl.textContent = nValid > 1 ? `(${nValid} pts, moindres carrés)` : '(1 pt)';
+    nPtsEl.textContent = nValid > 1 ? i18nFmt(_MA.lsq, { count: nValid }) : '(1 pt)';
     if (atempo < 0.9 || atempo > 1.1) {
       display.textContent = atempo.toFixed(5) + ' ⚠️'; display.style.color = '#e87040'; return;
     }
@@ -1000,13 +1178,13 @@
       else if (data.type === 'done') {
         es.close(); es = null;
         btn.disabled = false;
-        statusTxt.textContent = 'Terminé.';
+        statusTxt.textContent = _T.done;
       }
     };
     es.onerror = function () {
       es.close(); es = null;
       btn.disabled = false;
-      statusTxt.textContent = 'Connexion interrompue.';
+      statusTxt.textContent = _T.lost;
     };
   }
 
@@ -1017,7 +1195,7 @@
       if (data.running) {
         progressSec.style.display = 'block';
         btn.disabled = true;
-        statusTxt.textContent = 'Job en cours…';
+        statusTxt.textContent = _T.job_running;
         updateStats(data);
         data.log.forEach(appendLog);
         startStream();
@@ -1031,7 +1209,7 @@
     if (currentMode === 'manual') {
       const fileRef = document.getElementById('da-file-ref').value.trim();
       const fileSec = document.getElementById('da-file-sec').value.trim();
-      if (!fileRef || !fileSec) { statusTxt.textContent = 'Entre les deux chemins de fichiers.'; return; }
+      if (!fileRef || !fileSec) { statusTxt.textContent = _MA.two_files; return; }
       const syncPoints = daGetSyncPoints();
       const prevOffsetRaw = document.getElementById('da-prev-offset').value.trim();
       const prevSpeedRaw  = document.getElementById('da-prev-speed').value.trim();
@@ -1042,13 +1220,21 @@
         lang_ref:       document.getElementById('da-lang-ref').value || null,
         lang_sec:       document.getElementById('da-lang-sec').value || null,
         dry_run:        document.getElementById('da-dryrun-manual').checked,
+        mark_custom:    document.getElementById('da-custom-manual').checked,
         sync_points:    syncPoints.length ? syncPoints : null,
         prev_offset_ms: prevOffsetRaw ? parseFloat(prevOffsetRaw) : 0,
         prev_speed:     prevSpeedRaw  ? parseFloat(prevSpeedRaw)  : 1.0,
+        sec_tracks:     daTracksLoaded
+          ? Array.from(document.querySelectorAll('.da-sec-track:checked')).map(cb => parseInt(cb.value, 10))
+          : null,
+        // Ignoré par le serveur pour une piste non cochée ci-dessus.
+        replace_tracks: daTracksLoaded
+          ? Array.from(document.querySelectorAll('.da-replace-track:checked')).map(cb => parseInt(cb.value, 10))
+          : null,
       };
     } else {
       const path = document.getElementById('da-path').value.trim();
-      if (!path) { statusTxt.textContent = 'Entre un chemin de dossier.'; return; }
+      if (!path) { statusTxt.textContent = _MA.folder; return; }
       const hintRaw    = document.getElementById('da-hint-offset').value.trim();
       const atempoRaw  = document.getElementById('da-hint-atempo').value.trim();
       body = {
@@ -1056,6 +1242,8 @@
         directory:      path,
         dry_run:        document.getElementById('da-dryrun').checked,
         recursive:      document.getElementById('da-recursive').checked,
+        mark_custom:    document.getElementById('da-custom').checked,
+        ref_lang:       document.getElementById('da-ref-lang').value,
         hint_offset_ms: hintRaw   ? parseFloat(hintRaw)   : 0,
         hint_atempo:    atempoRaw ? parseFloat(atempoRaw) : 0,
       };
@@ -1065,7 +1253,7 @@
     progressFill.style.width = '0%';
     progressSec.style.display = 'block';
     btn.disabled = true;
-    statusTxt.textContent = 'Démarrage…';
+    statusTxt.textContent = _T.starting;
 
     fetch('/tools/multi-audio/run', {
       method: 'POST',
@@ -1078,12 +1266,12 @@
           statusTxt.textContent = '❌ ' + data.error;
           btn.disabled = false;
         } else {
-          statusTxt.textContent = 'En cours…';
+          statusTxt.textContent = _T.running;
           startStream();
         }
       })
       .catch(() => {
-        statusTxt.textContent = '❌ Erreur réseau';
+        statusTxt.textContent = '❌ ' + I18N.network_error;
         btn.disabled = false;
       });
   });
@@ -1131,13 +1319,13 @@
       else if (data.type === 'done') {
         es.close(); es = null;
         btnSpotify.disabled = false;
-        statusTxt.textContent = 'Terminé.';
+        statusTxt.textContent = _T.done;
       }
     };
     es.onerror = function () {
       es.close(); es = null;
       btnSpotify.disabled = false;
-      statusTxt.textContent = 'Connexion interrompue.';
+      statusTxt.textContent = _T.lost;
     };
   }
 
@@ -1148,7 +1336,7 @@
       if (data.running) {
         progressSec.style.display = 'block';
         btnSpotify.disabled = true;
-        statusTxt.textContent = 'Job en cours…';
+        statusTxt.textContent = _T.job_running;
         updateStats(data);
         data.log.forEach(appendLog);
         startStream();
@@ -1162,7 +1350,7 @@
       .filter(u => u.length > 0);
 
     if (!urls.length) {
-      statusTxt.textContent = '❌ Colle au moins un lien Spotify.';
+      statusTxt.textContent = {{ t("tools.spotify_need_link") | tojson }};
       return;
     }
 
@@ -1170,7 +1358,7 @@
     progressFill.style.width = '0%';
     progressSec.style.display = 'block';
     btnSpotify.disabled = true;
-    statusTxt.textContent = 'Démarrage…';
+    statusTxt.textContent = _T.starting;
 
     fetch('/tools/spotify/run', {
       method: 'POST',
@@ -1186,15 +1374,569 @@
           statusTxt.textContent = '❌ ' + data.error;
           btnSpotify.disabled = false;
         } else {
-          statusTxt.textContent = 'En cours…';
+          statusTxt.textContent = _T.running;
           startStream();
         }
       })
       .catch(() => {
-        statusTxt.textContent = '❌ Erreur réseau';
+        statusTxt.textContent = '❌ ' + I18N.network_error;
         btnSpotify.disabled = false;
       });
   });
+})();
+</script>
+{% endif %}
+{% if active_tool == 'music_codec' %}
+<script>
+(function () {
+  const btnRun       = document.getElementById('btn-music-codec');
+  if (!btnRun) return;
+  const statusTxt    = document.getElementById('music-codec-status-txt');
+  const progressSec  = document.getElementById('music-codec-progress-section');
+  const progressFill = document.getElementById('music-codec-progress-fill');
+  const logBox       = document.getElementById('music-codec-log-box');
+
+  let es = null;
+
+  function updateStats(data) {
+    document.getElementById('mc-processed').textContent = data.processed ?? 0;
+    document.getElementById('mc-total').textContent     = data.total ?? 0;
+    document.getElementById('mc-labeled').textContent   = data.labeled ?? 0;
+    document.getElementById('mc-unchanged').textContent = data.unchanged ?? 0;
+    document.getElementById('mc-errors').textContent    = data.errors ?? 0;
+    const pct = Math.round(((data.processed || 0) / (data.total || 1)) * 100);
+    progressFill.style.width = pct + '%';
+  }
+
+  function appendLog(msg) {
+    const line = document.createElement('div');
+    if (msg.startsWith('✅')) line.className = 'log-ok';
+    else if (msg.startsWith('❌')) line.className = 'log-err';
+    else line.className = 'log-inf';
+    line.textContent = msg;
+    logBox.appendChild(line);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function startStream() {
+    if (es) { es.close(); es = null; }
+    es = new EventSource('/tools/music_codec/stream');
+    es.onmessage = function (e) {
+      const data = JSON.parse(e.data);
+      if (data.type === 'log') { appendLog(data.msg); }
+      else if (data.type === 'status') { updateStats(data); }
+      else if (data.type === 'done') {
+        es.close(); es = null;
+        btnRun.disabled = false;
+        statusTxt.textContent = _T.done;
+      }
+    };
+    es.onerror = function () {
+      es.close(); es = null;
+      btnRun.disabled = false;
+      statusTxt.textContent = _T.lost;
+    };
+  }
+
+  fetch('/tools/music_codec/status')
+    .then(r => r.json())
+    .then(data => {
+      if (data.running) {
+        progressSec.style.display = 'block';
+        btnRun.disabled = true;
+        statusTxt.textContent = _T.job_running;
+        updateStats(data);
+        data.log.forEach(appendLog);
+        startStream();
+      }
+    });
+
+  btnRun.addEventListener('click', function () {
+    const checked = document.querySelector('.music-lib-check:checked');
+    if (!checked) { statusTxt.textContent = {{ t("tools.mc_select_library") | tojson }}; return; }
+
+    logBox.innerHTML = '';
+    progressFill.style.width = '0%';
+    progressSec.style.display = 'block';
+    btnRun.disabled = true;
+    statusTxt.textContent = _T.starting;
+
+    fetch('/tools/music_codec/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ library: checked.value }),
+    })
+      .then(r => r.json())
+      .then(data => {
+        if (data.error) {
+          statusTxt.textContent = '❌ ' + data.error;
+          btnRun.disabled = false;
+        } else {
+          statusTxt.textContent = _T.running;
+          startStream();
+        }
+      })
+      .catch(() => {
+        statusTxt.textContent = '❌ ' + I18N.network_error;
+        btnRun.disabled = false;
+      });
+  });
+})();
+</script>
+{% endif %}
+{% if active_tool == 'language_fix' %}
+<script>
+(function () {
+  const _LF = {
+    keep: {{ t("tools.lf_keep") | tojson }},
+    searching: {{ t("tools.lf_searching") | tojson }},
+    no_result: {{ t("tools.lf_no_result") | tojson }},
+    loading_eps: {{ t("tools.lf_loading_episodes") | tojson }},
+    no_episode: {{ t("playlist.no_episode_found") | tojson }},
+    back: {{ t("playlist.back") | tojson }},
+    no_file: {{ t("tools.lf_no_file") | tojson }},
+    unsupported: {{ t("tools.lf_unsupported") | tojson }},
+    track: {{ t("tools.lf_track") | tojson }},
+    no_audio: {{ t("tools.lf_no_audio") | tojson }},
+    apply: {{ t("tools.lf_apply") | tojson }},
+    choose: {{ t("tools.lf_choose_lang") | tojson }},
+    fixing: {{ t("tools.lf_fixing") | tojson }},
+    fixed: {{ t("tools.lf_fixed") | tojson }},
+    close: {{ t("common.close") | tojson }},
+    batch_show: {{ t("tools.lf_batch_show") | tojson }},
+    batch_season: {{ t("tools.lf_batch_season_btn") | tojson }},
+    batch_probing: {{ t("tools.lf_batch_probing") | tojson }},
+    batch_applying: {{ t("tools.lf_batch_applying") | tojson }},
+    batch_done: {{ t("tools.lf_batch_done") | tojson }},
+    batch_ready: {{ t("tools.lf_batch_ready") | tojson }},
+    batch_skipped: {{ t("tools.lf_batch_skipped") | tojson }},
+    batch_group: {{ t("tools.lf_batch_group") | tojson }},
+    batch_apply: {{ t("tools.lf_batch_apply") | tojson }},
+    batch_confirm: {{ t("tools.lf_batch_confirm") | tojson }},
+    batch_errors: {{ t("tools.lf_batch_errors") | tojson }},
+    remove: {{ t("tools.lf_remove") | tojson }},
+    keep_fren: {{ t("tools.lf_keep_fren") | tojson }},
+    keep_fren_none: {{ t("tools.lf_keep_fren_none") | tojson }},
+    remove_all: {{ t("tools.lf_remove_all_audio") | tojson }},
+    remove_confirm: {{ t("tools.lf_remove_confirm") | tojson }},
+    batch_remux_warn: {{ t("tools.lf_batch_remux_warn") | tojson }},
+    remux_progress: {{ t("tools.lf_remux_progress") | tojson }},
+    view_file: {{ t("tools.lf_view_file") | tojson }},
+  };
+  const langList = {{ mkv_language_list | tojson }};
+
+  const searchInput   = document.getElementById('lf-search-input');
+  const searchType    = document.getElementById('lf-search-type');
+  const searchBtn     = document.getElementById('lf-search-btn');
+  const resultsEl     = document.getElementById('lf-search-results');
+  const itemSection   = document.getElementById('lf-item-section');
+  const itemTitleEl   = document.getElementById('lf-item-title');
+  const partsEl       = document.getElementById('lf-parts');
+  const itemStatusEl  = document.getElementById('lf-item-status');
+
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+
+  function langOptions() {
+    return '<option value="">' + escHtml(_LF.keep) + '</option>' +
+      langList.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+  }
+
+  // Ligne de piste : langue à corriger + case « supprimer »
+  function trackRowHtml(t) {
+    return `<div class="lf-track-row" data-track-index="${t.track_index}" data-lang="${escHtml(t.lang_code || '')}">
+      <span class="lf-track-current">${escHtml(i18nFmt(_LF.track, { index: t.track_index }))} — <b>${escHtml(t.label)}</b></span>
+      <select class="lf-track-select">${langOptions()}</select>
+      <label class="lf-track-remove" style="font-size:0.78rem;color:#f99;white-space:nowrap;cursor:pointer;">
+        <input type="checkbox" class="lf-remove-check"> ${escHtml(_LF.remove)}</label>
+    </div>`;
+  }
+
+  function keepFrEnBtn(nTracks) {
+    return nTracks > 1
+      ? `<button type="button" class="button-secondary lf-keep-fren" style="padding:0.3rem 0.8rem;font-size:0.78rem;">${escHtml(_LF.keep_fren)}</button>`
+      : '';
+  }
+
+  // Comportements communs d'une carte : case supprimer, raccourci FR+EN
+  function bindTrackCard(card) {
+    card.querySelectorAll('.lf-track-row').forEach(row => {
+      const chk = row.querySelector('.lf-remove-check');
+      const sel = row.querySelector('.lf-track-select');
+      chk.addEventListener('change', () => {
+        sel.disabled = chk.checked;
+        row.style.opacity = chk.checked ? '0.5' : '';
+      });
+    });
+    const btn = card.querySelector('.lf-keep-fren');
+    if (btn) btn.addEventListener('click', () => {
+      const rows = [...card.querySelectorAll('.lf-track-row')];
+      const isFrEn = r => /^(fr|fre|fra|en|eng)(-|$)/i.test(r.dataset.lang || '');
+      if (!rows.some(isFrEn)) { alert(_LF.keep_fren_none); return; }
+      rows.forEach(r => {
+        const chk = r.querySelector('.lf-remove-check');
+        // « und » (langue inconnue) est conservé : souvent la piste originale
+        chk.checked = !isFrEn(r) && (r.dataset.lang || '').toLowerCase() !== 'und';
+        chk.dispatchEvent(new Event('change'));
+      });
+    });
+  }
+
+  function collectEdits(card) {
+    return [...card.querySelectorAll('.lf-track-row')]
+      .map(row => {
+        const remove = row.querySelector('.lf-remove-check').checked;
+        return {
+          track_index: parseInt(row.dataset.trackIndex),
+          lang: remove ? '' : row.querySelector('.lf-track-select').value,
+          remove,
+        };
+      })
+      .filter(e => e.lang || e.remove);
+  }
+
+  function checkNotAllRemoved(card) {
+    const rows = card.querySelectorAll('.lf-track-row');
+    const removed = card.querySelectorAll('.lf-remove-check:checked');
+    return !(rows.length && removed.length === rows.length);
+  }
+
+  // ── Recherche Plex ───────────────────────────────────────────────────────
+  function doSearch() {
+    const q = (searchInput.value || '').trim();
+    if (!q) return;
+    resultsEl.innerHTML = '<span style="color:#888;font-size:0.82rem;">' + escHtml(_LF.searching) + '</span>';
+    itemSection.style.display = 'none';
+    fetch(`/tools/language-fix/search?q=${encodeURIComponent(q)}&type=${encodeURIComponent(searchType.value)}`)
+      .then(r => r.json())
+      .then(data => {
+        if (!data.ok) { resultsEl.innerHTML = `<p style="color:#f88;font-size:0.82rem;">${escHtml(data.error)}</p>`; return; }
+        if (!data.results.length) { resultsEl.innerHTML = '<p style="color:#666;font-size:0.82rem;">' + escHtml(_LF.no_result) + '</p>'; return; }
+        resultsEl.innerHTML = data.results.map(r => {
+          const badge = escHtml({ movie: I18N.movie, episode: I18N.episode }[r.type] || I18N.show);
+          const year = r.year ? ` (${r.year})` : '';
+          return `<div class="lf-result-row" data-key="${escHtml(r.key)}" data-title="${escHtml(r.title)}" data-type="${r.type}">
+            <span class="lf-badge">${badge}</span> ${escHtml(r.title)}${escHtml(year)}
+          </div>`;
+        }).join('');
+        resultsEl.querySelectorAll('.lf-result-row').forEach(row => {
+          row.addEventListener('click', () => {
+            if (row.dataset.type === 'show') {
+              loadEpisodes(row.dataset.key, row.dataset.title);
+            } else {
+              loadItem(row.dataset.key);
+            }
+          });
+        });
+      })
+      .catch(() => { resultsEl.innerHTML = '<p style="color:#f88;font-size:0.82rem;">' + escHtml(I18N.network_error) + '.</p>'; });
+  }
+  searchBtn.addEventListener('click', doSearch);
+  searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+
+  // ── Liste des épisodes (série) ───────────────────────────────────────────
+  function loadEpisodes(showKey, showTitle) {
+    resultsEl.innerHTML = '<span style="color:#888;font-size:0.82rem;">' + escHtml(_LF.loading_eps) + '</span>';
+    fetch(`/tools/language-fix/episodes/${showKey}`)
+      .then(r => r.json())
+      .then(data => {
+        if (!data.ok || !data.episodes.length) {
+          resultsEl.innerHTML = '<p style="color:#666;font-size:0.82rem;">' + escHtml(_LF.no_episode) + '</p>';
+          return;
+        }
+        const seasons = {};
+        data.episodes.forEach(ep => { (seasons[ep.season] = seasons[ep.season] || []).push(ep); });
+        let html = '<div class="lf-result-row lf-result-back">' + escHtml(_LF.back) + '</div>';
+        html += `<div style="padding:0.4rem 0.5rem;">
+          <button type="button" class="btn-run lf-batch-btn" style="padding:0.35rem 0.9rem;" data-season="">
+            ${escHtml(i18nFmt(_LF.batch_show, { n: data.episodes.length }))}</button></div>`;
+        Object.keys(seasons).sort((a, b) => a - b).forEach(s => {
+          html += `<div style="padding:0.3rem 0.5rem;font-size:0.78rem;color:#888;display:flex;align-items:center;gap:0.6rem;">
+            <span>${escHtml(I18N.season)} ${escHtml(s)}</span>
+            <button type="button" class="button-secondary lf-batch-btn" style="padding:0.15rem 0.6rem;font-size:0.75rem;" data-season="${escHtml(s)}">
+              ${escHtml(i18nFmt(_LF.batch_season, { n: seasons[s].length }))}</button></div>`;
+          seasons[s].forEach(ep => {
+            const se = `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`;
+            html += `<div class="lf-result-row" style="padding-left:1.25rem;" data-key="${escHtml(ep.key)}">
+              <span class="lf-badge">${se}</span> ${escHtml(ep.title)}
+            </div>`;
+          });
+        });
+        resultsEl.innerHTML = html;
+        resultsEl.querySelector('.lf-result-back').addEventListener('click', doSearch);
+        resultsEl.querySelectorAll('.lf-result-row:not(.lf-result-back)').forEach(row => {
+          row.addEventListener('click', () => loadItem(row.dataset.key));
+        });
+        resultsEl.querySelectorAll('.lf-batch-btn').forEach(btn => {
+          btn.addEventListener('click', () => startBatch(showKey, btn.dataset.season));
+        });
+      })
+      .catch(() => { resultsEl.innerHTML = '<p style="color:#f88;font-size:0.82rem;">' + escHtml(I18N.network_error) + '.</p>'; });
+  }
+
+  // ── Probe des pistes audio d'un item ─────────────────────────────────────
+  function loadItem(ratingKey, statusAfter) {
+    itemSection.style.display = 'block';
+    if (!batchActive) batchSection.style.display = 'none';
+    itemTitleEl.textContent = I18N.loading;
+    partsEl.innerHTML = '';
+    itemStatusEl.textContent = '';
+    fetch(`/tools/language-fix/probe/${ratingKey}`)
+      .then(r => r.json())
+      .then(data => {
+        if (!data.ok) { itemTitleEl.textContent = '❌ ' + data.error; return; }
+        itemTitleEl.textContent = data.title;
+        if (!data.parts.length) {
+          partsEl.innerHTML = '<p style="color:#666;font-size:0.82rem;">' + escHtml(_LF.no_file) + '</p>';
+          return;
+        }
+        partsEl.innerHTML = data.parts.map(part => {
+          if (part.error) {
+            return `<div class="lf-part-card">
+              <div class="lf-part-file">${escHtml(part.file)}</div>
+              <p style="color:#f88;font-size:0.82rem;">${escHtml(part.error)}</p>
+            </div>`;
+          }
+          if (!part.is_mkv) {
+            return `<div class="lf-part-card">
+              <div class="lf-part-file">${escHtml(part.filename)}</div>
+              <p style="color:#f88;font-size:0.82rem;">${escHtml(_LF.unsupported)}</p>
+            </div>`;
+          }
+          const tracks = part.tracks.map(trackRowHtml).join('');
+          return `<div class="lf-part-card" data-rating-key="${ratingKey}" data-part-index="${part.part_index}">
+            <div class="lf-part-file">${escHtml(part.file)}</div>
+            ${tracks || '<p style="color:#666;font-size:0.82rem;">' + escHtml(_LF.no_audio) + '</p>'}
+            <div style="margin-top:0.6rem;display:flex;gap:0.5rem;align-items:center;">
+              <button class="btn-run lf-apply-btn" style="padding:0.4rem 1rem;">${escHtml(_LF.apply)}</button>
+              ${keepFrEnBtn(part.tracks.length)}
+            </div>
+          </div>`;
+        }).join('');
+        partsEl.querySelectorAll('.lf-apply-btn').forEach(btn => {
+          btn.addEventListener('click', () => applyFix(btn.closest('.lf-part-card')));
+        });
+        partsEl.querySelectorAll('.lf-part-card[data-rating-key]').forEach(bindTrackCard);
+        if (statusAfter) itemStatusEl.textContent = statusAfter;
+      })
+      .catch(() => { itemTitleEl.textContent = '❌ ' + I18N.network_error + '.'; });
+  }
+
+  // ── Application des corrections ──────────────────────────────────────────
+  function applyFix(card) {
+    const ratingKey = card.dataset.ratingKey;
+    const partIndex = card.dataset.partIndex;
+    const edits = collectEdits(card);
+
+    if (!edits.length) {
+      itemStatusEl.textContent = _LF.choose;
+      return;
+    }
+    if (!checkNotAllRemoved(card)) { itemStatusEl.textContent = _LF.remove_all; return; }
+    const nRemove = edits.filter(e => e.remove).length;
+    if (nRemove && !confirm(i18nFmt(_LF.remove_confirm, { n: nRemove }))) return;
+
+    itemStatusEl.textContent = _LF.fixing;
+    fetch('/tools/language-fix/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating_key: ratingKey, part_index: partIndex, edits }),
+    })
+      .then(r => r.json())
+      .then(data => {
+        if (!data.ok) { itemStatusEl.textContent = '❌ ' + data.error; return; }
+        if (data.background) {
+          // Remux en arrière-plan : suivi dans la section « lot »
+          itemSection.style.display = 'none';
+          renderedReadyKey = null;
+          pollBatch();
+          return;
+        }
+        loadItem(ratingKey, _LF.fixed);
+      })
+      .catch(() => { itemStatusEl.textContent = '❌ ' + I18N.network_error + '.'; });
+  }
+
+  // ── Traitement par lot (série / saison) ──────────────────────────────────
+  const batchSection  = document.getElementById('lf-batch-section');
+  const batchTitleEl  = document.getElementById('lf-batch-title');
+  const batchProgEl   = document.getElementById('lf-batch-progress');
+  const batchGroupsEl = document.getElementById('lf-batch-groups');
+  const batchActsEl   = document.getElementById('lf-batch-actions');
+  const batchErrsEl   = document.getElementById('lf-batch-errors');
+  let batchActive = false;
+  let batchTimer = null;
+  let renderedReadyKey = null;   // évite de réinitialiser les menus pendant le choix
+
+  function postJson(url, body) {
+    return fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    }).then(r => r.json());
+  }
+
+  function startBatch(showKey, season) {
+    itemSection.style.display = 'none';
+    batchSection.style.display = 'block';
+    batchTitleEl.textContent = I18N.loading;
+    batchProgEl.textContent = '';
+    batchGroupsEl.innerHTML = batchActsEl.innerHTML = batchErrsEl.innerHTML = '';
+    renderedReadyKey = null;
+    postJson('/tools/language-fix/batch/probe', { show_key: showKey, season: season })
+      .then(data => {
+        if (!data.ok) { batchTitleEl.textContent = '❌ ' + data.error; pollBatch(); return; }
+        pollBatch();
+      })
+      .catch(() => { batchTitleEl.textContent = '❌ ' + I18N.network_error + '.'; });
+  }
+
+  function pollBatch() {
+    clearTimeout(batchTimer);
+    fetch('/tools/language-fix/batch/status')
+      .then(r => r.json())
+      .then(data => {
+        if (!data.ok) return;
+        renderBatch(data.batch);
+        if (['probing', 'applying'].includes(data.batch.status)) {
+          batchTimer = setTimeout(pollBatch, 1000);
+        }
+      })
+      .catch(() => { batchTimer = setTimeout(pollBatch, 3000); });
+  }
+
+  function renderErrors(b) {
+    const errs = b.errors || [];
+    if (!errs.length) { batchErrsEl.innerHTML = ''; return; }
+    batchErrsEl.innerHTML = `<details><summary style="cursor:pointer;color:#f88;font-size:0.82rem;">
+        ${escHtml(i18nFmt(_LF.batch_errors, { n: errs.length }))}</summary>
+        <div style="font-size:0.78rem;color:#f99;max-height:12rem;overflow:auto;margin-top:0.3rem;">
+        ${errs.map(e => `<div>${escHtml(e)}</div>`).join('')}</div></details>`;
+  }
+
+  function closeBtn() {
+    return `<button type="button" class="button-secondary lf-batch-close" style="padding:0.4rem 1rem;">${escHtml(_LF.close)}</button>`;
+  }
+
+  function bindClose() {
+    const btn = batchActsEl.querySelector('.lf-batch-close');
+    if (btn) btn.addEventListener('click', () => {
+      postJson('/tools/language-fix/batch/clear').then(() => {
+        batchSection.style.display = 'none';
+        batchActive = false;
+      });
+    });
+  }
+
+  function renderBatch(b) {
+    if (!b || b.status === 'idle') {
+      batchActive = false;
+      return;
+    }
+    batchActive = true;
+    batchSection.style.display = 'block';
+    batchTitleEl.textContent = b.scope || '';
+    renderErrors(b);
+
+    if (b.status === 'probing') {
+      batchProgEl.textContent = i18nFmt(_LF.batch_probing, { done: b.processed, total: b.total });
+      batchGroupsEl.innerHTML = '';
+      batchActsEl.innerHTML = '';
+      return;
+    }
+    if (b.status === 'applying') {
+      let txt = b.total > 1 ? i18nFmt(_LF.batch_applying, { done: b.processed, total: b.total }) : _LF.fixing;
+      if (b.current && b.total > 1) txt += ' — ' + b.current;
+      if (b.file_progress != null) txt += ' — ' + i18nFmt(_LF.remux_progress, { pct: b.file_progress });
+      batchProgEl.textContent = txt;
+      batchGroupsEl.querySelectorAll('select, button').forEach(el => el.disabled = true);
+      batchActsEl.innerHTML = '';
+      return;
+    }
+    if (b.status === 'done') {
+      batchProgEl.textContent = i18nFmt(_LF.batch_done, { fixed: b.fixed || 0, total: b.total });
+      batchGroupsEl.innerHTML = '';
+      batchActsEl.innerHTML = (b.single_key
+        ? `<button type="button" class="btn-run lf-batch-view" style="padding:0.4rem 1rem;">${escHtml(_LF.view_file)}</button>`
+        : '') + closeBtn();
+      bindClose();
+      const viewBtn = batchActsEl.querySelector('.lf-batch-view');
+      if (viewBtn) viewBtn.addEventListener('click', () => {
+        const key = b.single_key;
+        postJson('/tools/language-fix/batch/clear').then(() => {
+          batchSection.style.display = 'none';
+          batchActive = false;
+          loadItem(key);
+        });
+      });
+      renderedReadyKey = null;
+      return;
+    }
+    // ready : choix des corrections par groupe
+    const groups = b.groups || [];
+    const readyKey = (b.started_at || '') + ':' + groups.length;
+    let summary = i18nFmt(_LF.batch_ready, { n: groups.length, total: b.total });
+    if (b.skipped) summary += ' — ' + i18nFmt(_LF.batch_skipped, { n: b.skipped });
+    batchProgEl.textContent = summary;
+    if (renderedReadyKey === readyKey) return;
+    renderedReadyKey = readyKey;
+
+    batchGroupsEl.innerHTML = groups.map((g, gi) => {
+      const eps = g.episodes || [];
+      const preview = eps.slice(0, 6).join(', ') + (eps.length > 6 ? ', …' : '');
+      const tracks = g.tracks.map(trackRowHtml).join('');
+      return `<div class="lf-part-card" data-group="${gi}" data-count="${g.count}">
+        <div class="lf-part-file">${escHtml(i18nFmt(_LF.batch_group, { n: g.count }))}
+          <details style="display:inline-block;margin-left:0.4rem;">
+            <summary style="cursor:pointer;color:#888;font-size:0.78rem;">${escHtml(preview)}</summary>
+            <div style="font-size:0.78rem;color:#aaa;max-height:8rem;overflow:auto;">${escHtml(eps.join(', '))}</div>
+          </details>
+        </div>
+        ${tracks || '<p style="color:#666;font-size:0.82rem;">' + escHtml(_LF.no_audio) + '</p>'}
+        <div style="margin-top:0.4rem;">${keepFrEnBtn(g.tracks.length)}</div>
+      </div>`;
+    }).join('');
+    batchGroupsEl.querySelectorAll('.lf-part-card[data-group]').forEach(bindTrackCard);
+
+    batchActsEl.innerHTML = (groups.length
+      ? `<button type="button" class="btn-run lf-batch-apply" style="padding:0.4rem 1rem;">${escHtml(_LF.batch_apply)}</button>`
+      : '') + closeBtn() + '<span class="lf-batch-msg" style="font-size:0.82rem;color:#aaa;"></span>';
+    bindClose();
+    const applyBtn = batchActsEl.querySelector('.lf-batch-apply');
+    if (applyBtn) applyBtn.addEventListener('click', applyBatch);
+  }
+
+  function applyBatch() {
+    const msgEl = batchActsEl.querySelector('.lf-batch-msg');
+    const payload = {};
+    let nFiles = 0, nRemux = 0, allRemoved = false;
+    batchGroupsEl.querySelectorAll('.lf-part-card[data-group]').forEach(card => {
+      const edits = collectEdits(card);
+      if (!checkNotAllRemoved(card)) allRemoved = true;
+      if (edits.some(e => e.remove)) nRemux += parseInt(card.dataset.count) || 0;
+      if (edits.length) {
+        payload[card.dataset.group] = edits;
+        nFiles += parseInt(card.dataset.count) || 0;
+      }
+    });
+    if (allRemoved) { msgEl.textContent = _LF.remove_all; return; }
+    if (!Object.keys(payload).length) { msgEl.textContent = _LF.choose; return; }
+    let question = i18nFmt(_LF.batch_confirm, { n: nFiles });
+    if (nRemux) question += '\n\n' + i18nFmt(_LF.batch_remux_warn, { n: nRemux });
+    if (!confirm(question)) return;
+    msgEl.textContent = _LF.fixing;
+    postJson('/tools/language-fix/batch/apply', { groups: payload })
+      .then(data => {
+        if (!data.ok) { msgEl.textContent = '❌ ' + data.error; return; }
+        pollBatch();
+      })
+      .catch(() => { msgEl.textContent = '❌ ' + I18N.network_error + '.'; });
+  }
+
+  // Un lot lancé avant de quitter la page est réaffiché au retour
+  pollBatch();
 })();
 </script>
 {% endif %}
@@ -1250,13 +1992,13 @@
       } else if (data.type === 'done') {
         es.close(); es = null;
         btnRun.disabled = false;
-        statusEl.textContent = 'Terminé.';
+        statusEl.textContent = _T.done;
       }
     };
     es.onerror = function () {
       es.close(); es = null;
       btnRun.disabled = false;
-      statusEl.textContent = 'Connexion interrompue.';
+      statusEl.textContent = _T.lost;
     };
   }
 
@@ -1267,7 +2009,7 @@
       if (data.running) {
         progressSection.style.display = 'block';
         btnRun.disabled = true;
-        statusEl.textContent = 'Job en cours…';
+        statusEl.textContent = _T.job_running;
         updateStats(data);
         data.log.forEach(appendLog);
         startStream();
@@ -1276,15 +2018,15 @@
 
   btnRun.addEventListener('click', function () {
     const libs = getSelectedLibraries();
-    if (!libs.length) { statusEl.textContent = 'Sélectionne au moins une bibliothèque.'; return; }
+    if (!libs.length) { statusEl.textContent = _T.select_library; return; }
     const providers = getSelectedProviders();
-    if (!providers.length) { statusEl.textContent = 'Sélectionne au moins un service.'; return; }
+    if (!providers.length) { statusEl.textContent = _T.select_service; return; }
 
     logBox.innerHTML = '';
     progressFill.style.width = '0%';
     progressSection.style.display = 'block';
     btnRun.disabled = true;
-    statusEl.textContent = 'Démarrage…';
+    statusEl.textContent = _T.starting;
 
     fetch('/tools/label/run', {
       method: 'POST',
@@ -1297,12 +2039,12 @@
           statusEl.textContent = '❌ ' + data.error;
           btnRun.disabled = false;
         } else {
-          statusEl.textContent = 'En cours…';
+          statusEl.textContent = _T.running;
           startStream();
         }
       })
       .catch(err => {
-        statusEl.textContent = '❌ Erreur réseau';
+        statusEl.textContent = '❌ ' + I18N.network_error;
         btnRun.disabled = false;
       });
   });
